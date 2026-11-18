@@ -120,6 +120,7 @@ String _windowsCmakeLists(String current, _AppMetadata metadata) {
 String _dartMetadata(_AppMetadata metadata) =>
     '''${_generatedComment(metadata, '//')}
 // 应用内展示信息、原生包标识和构建元数据均以该唯一来源为准。
+// dart format off
 
 /// 应用的统一展示与发行元数据。
 abstract final class AppMetadata {
