@@ -138,9 +138,39 @@ class DetailBackScope extends StatefulWidget {
 
 class _DetailBackScopeState extends State<DetailBackScope> {
   bool _leaving = false;
+  Animation<double>? _secondaryAnimation;
+  bool _upperTransitionActive = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.secondaryAnimation;
+    if (identical(_secondaryAnimation, next)) return;
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
+    _secondaryAnimation = next;
+    _upperTransitionActive = (_secondaryAnimation?.value ?? 0) > 0;
+    _secondaryAnimation?.addListener(_onSecondaryChanged);
+  }
+
+  @override
+  void dispose() {
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
+    super.dispose();
+  }
+
+  void _onSecondaryChanged() {
+    final active = (_secondaryAnimation?.value ?? 0) > 0;
+    if (active != _upperTransitionActive && mounted) {
+      setState(() => _upperTransitionActive = active);
+    }
+  }
 
   void _back() {
-    if (_leaving || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_leaving ||
+        _upperTransitionActive ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     final router = GoRouter.maybeOf(context);
     final navigator = Navigator.of(context);
     if (router?.canPop() ?? navigator.canPop()) {
@@ -162,9 +192,11 @@ class _DetailBackScopeState extends State<DetailBackScope> {
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
+    // 非 TV 端的 Android 手势/系统返回统一由 PopScope 处理，避免 goBack 键与 popRoute 双出栈。
+    final isTelevision = AppScope.of(context).deviceProfile.isTelevision;
     final isBack =
         key == LogicalKeyboardKey.escape ||
-        key == LogicalKeyboardKey.goBack ||
+        (isTelevision && key == LogicalKeyboardKey.goBack) ||
         (key == LogicalKeyboardKey.arrowLeft &&
             HardwareKeyboard.instance.isAltPressed);
     if (!isBack) return KeyEventResult.ignored;
@@ -173,21 +205,25 @@ class _DetailBackScopeState extends State<DetailBackScope> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: ModalRoute.canPopOf(context) ?? false,
-    onPopInvokedWithResult: (didPop, _) {
-      if (didPop) {
-        _leaving = true;
-      } else {
-        _back();
-      }
-    },
-    // 作用域接收加载期按键，并把有效内容的首焦点留给播放或收藏按钮。
-    child: FocusScope(
-      autofocus: true,
-      skipTraversal: true,
-      onKeyEvent: _handleKey,
-      child: widget.builder(_back),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final canPopRoute = ModalRoute.canPopOf(context) ?? false;
+    final blockedByUpper = _upperTransitionActive;
+    return PopScope(
+      canPop: canPopRoute && !blockedByUpper,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _leaving = true;
+        } else if (!blockedByUpper) {
+          _back();
+        }
+      },
+      // 作用域接收加载期按键，并把有效内容的首焦点留给播放或收藏按钮。
+      child: FocusScope(
+        autofocus: true,
+        skipTraversal: true,
+        onKeyEvent: _handleKey,
+        child: widget.builder(_back),
+      ),
+    );
+  }
 }

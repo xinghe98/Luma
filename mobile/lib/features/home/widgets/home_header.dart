@@ -44,6 +44,7 @@ class HomeTopBar extends StatelessWidget {
         Semantics(
           button: true,
           label: '回到顶部',
+          onTap: onScrollToTop,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onDoubleTap: onScrollToTop,

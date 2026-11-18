@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/route_transition.dart';
+import '../../core/extensions.dart';
 import '../../core/theme.dart';
 import '../../data/models/api_source.dart';
 import '../../shared/states/empty_state.dart';
@@ -261,9 +262,14 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
       banner = ErrorState(
         compact: true,
         title: '媒体源刷新失败',
-        message: controller.sourcesError?.toString() ?? '请稍后重试。',
+        message: controller.sourcesError == null
+            ? '请稍后重试。'
+            : presentUserError(
+                controller.sourcesError!,
+                fallback: '请检查服务器连接后重试。',
+              ),
         retryLabel: '重试',
-        onRetry: controller.load,
+        onRetry: controller.refreshSources,
       );
     } else {
       pickerSources = sources ?? const [];
@@ -273,7 +279,7 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
           title: '没有可用媒体源',
           message: '当前账号没有可上传的媒体源。',
           retryLabel: '重试',
-          onRetry: controller.load,
+          onRetry: controller.refreshSources,
         );
       } else {
         canPick = true;
@@ -306,6 +312,7 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
                           UploadSourceSelector(
                             sources: pickerSources,
                             selectedSourceId: controller.selectedSourceId,
+                            lastUsedSourceId: controller.lastUsedSourceId,
                             enabled: !controller.uploading,
                             onSelected: controller.selectSource,
                           ),
@@ -336,14 +343,16 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
                       itemCount: queue.length,
                       itemBuilder: (context, i) {
                         final entry = queue[i];
+                        final canRemove =
+                            !controller.uploading &&
+                            (entry.status == ImageUploadStatus.pending ||
+                                entry.status == ImageUploadStatus.failed);
                         return UploadQueueTile(
                           key: ValueKey(entry.image.path),
                           entry: entry,
-                          onRemove:
-                              controller.uploading ||
-                                  entry.status != ImageUploadStatus.pending
-                              ? null
-                              : () => controller.removeAt(i),
+                          onRemove: canRemove
+                              ? () => controller.removeAt(i)
+                              : null,
                         );
                       },
                     ),

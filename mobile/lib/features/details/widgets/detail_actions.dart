@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/app_router.dart';
 import '../../../core/extensions.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/media_item.dart';
 import '../../../data/models/media_types.dart';
+import '../../../features/shell/app_destination.dart';
 import '../../../shared/layout/adaptive_action_width.dart';
 import '../details_controller.dart';
 import '../dialogs/image_preview_dialog.dart';
@@ -143,9 +145,23 @@ class DetailActions extends StatelessWidget {
     });
   }
 
-  void _openPrimary(BuildContext context, MediaItem item) {
+  Future<void> _openPrimary(BuildContext context, MediaItem item) async {
     if (item.type == MediaType.image) {
-      showImagePreviewDialog(context, item);
+      // 预览内删除图片会立即通知 MediaController 并卸载当前 DetailActions，
+      // 需在弹窗打开前捕获路由与导航器，保证关闭后仍能自动退出详情页。
+      final router = GoRouter.maybeOf(context);
+      final navigator = Navigator.of(context);
+      await showImagePreviewDialog(context, item);
+      if (!navigator.mounted || !controller.media.isDeleted(item.id)) return;
+      if (router?.canPop() ?? navigator.canPop()) {
+        if (router != null) {
+          router.pop();
+        } else {
+          navigator.pop();
+        }
+      } else if (router != null) {
+        router.go(AppDestination.photos.path);
+      }
       return;
     }
     context.openPlayer(item.id, initialItem: item);
@@ -159,7 +175,7 @@ class DetailActions extends StatelessWidget {
       context.showLumaSnack(nextFavorite ? '已加入收藏' : '已取消收藏');
     } on Object catch (error) {
       if (!context.mounted) return;
-      context.showLumaSnack('收藏失败：$error');
+      context.showLumaSnack('收藏失败：${presentUserError(error)}');
     }
   }
 }

@@ -1368,12 +1368,15 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> shutdown() async {
     if (_disposed) return;
-    final position = _position;
+    final total = duration.inMilliseconds;
+    final shouldSave = !_initializationFailed && total > 0;
+    final positionMs = _position.inMilliseconds.clamp(0, total > 0 ? total : 0);
     // 先释放解码器和音频，再做 best-effort 网络同步，离开页面不会继续播放。
     dispose();
+    if (!shouldSave) return;
     try {
       await _media
-          .updateProgress(item.id, position.inMilliseconds)
+          .updateProgress(item.id, positionMs)
           .timeout(const Duration(seconds: 2));
     } on Object {
       // 退出播放不能因进度同步失败而被阻塞。

@@ -303,10 +303,8 @@ class CatalogMetadataStatus extends StatelessWidget {
     };
     final scheme = Theme.of(context).colorScheme;
     final (icon, iconColor) = switch (status) {
-      'failed' || 'needs_review' => (
-        Icons.error_outline_rounded,
-        context.luma.warning,
-      ),
+      'failed' ||
+      'needs_review' => (Icons.error_outline_rounded, context.luma.warning),
       'pending' => (Icons.schedule_rounded, scheme.onSurfaceVariant),
       _ => (null, scheme.primary),
     };

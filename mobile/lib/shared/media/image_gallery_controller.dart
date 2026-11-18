@@ -96,7 +96,8 @@ class ImageGalleryController extends ChangeNotifier {
   /// [_isRemoved] 判定已删除的条目不再进入会话，防止旧页把被删图片带回。
   void _merge(List<MediaItem> items) {
     for (final item in items) {
-      if (_removedIds.contains(item.id) || (_isRemoved?.call(item.id) ?? false)) {
+      if (_removedIds.contains(item.id) ||
+          (_isRemoved?.call(item.id) ?? false)) {
         continue;
       }
       if (_ids.add(item.id)) _items.add(item);
@@ -189,12 +190,11 @@ class ImageGalleryController extends ChangeNotifier {
       _notify();
       return true;
     }
-    // 已加载列表清空：来源还有后续页时补拉，防止预览停在空会话。
+    // 已加载列表清空：来源还有后续页时先补拉再统一通知，防止预览瞬时看到空会话提前关闭。
     if (_hasMore && _loadMore != null) {
       _navigating = true;
       _loadingMore = true;
       _error = null;
-      _notify();
       try {
         do {
           final page = await _loadMore();

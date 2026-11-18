@@ -1,5 +1,7 @@
 // 会话级作品仓库汇合列表、详情、收藏与失效状态。
 // 它包装 CatalogRepository，并在断开连接或应用销毁时停止发布变更。
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/models/api_catalog.dart';
@@ -65,6 +67,18 @@ final class CatalogStore extends ChangeNotifier implements CatalogRepository {
     notifyListeners();
   }
 
+  /// 标记全部电影与剧集列表及已缓存详情过期（如媒体库扫描和资料匹配完成后）。
+  void invalidateAll() {
+    if (_disposed) return;
+    for (final value in CatalogKind.values) {
+      _kindInvalidations[value] = (_kindInvalidations[value] ?? 0) + 1;
+    }
+    for (final id in _details.keys) {
+      _itemInvalidations[id] = (_itemInvalidations[id] ?? 0) + 1;
+    }
+    notifyListeners();
+  }
+
   /// 指示某一作品列表是否需要重新向服务端确认播放状态。
   bool isKindInvalidated(CatalogKind kind) =>
       (_kindInvalidations[kind] ?? 0) > (_kindFreshness[kind] ?? 0);
@@ -94,7 +108,12 @@ final class CatalogStore extends ChangeNotifier implements CatalogRepository {
     final items = await _repository.list(kind: kind, query: query);
     if (_disposed || generation != _generation) return const [];
     rememberAll(items, notify: false);
-    if (kind != null) _kindFreshness[kind] = requestedRevision;
+    if (kind != null) {
+      _kindFreshness[kind] = math.max(
+        _kindFreshness[kind] ?? 0,
+        requestedRevision,
+      );
+    }
     notifyListeners();
     return items;
   }
@@ -109,7 +128,7 @@ final class CatalogStore extends ChangeNotifier implements CatalogRepository {
     }
     _details[id] = item;
     rememberAll([item], notify: false);
-    _itemFreshness[id] = requestedRevision;
+    _itemFreshness[id] = math.max(_itemFreshness[id] ?? 0, requestedRevision);
     notifyListeners();
     return item;
   }

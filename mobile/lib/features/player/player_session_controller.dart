@@ -33,6 +33,7 @@ class PlayerSessionController extends ChangeNotifier {
   final ValueChanged<String?>? _onCatalogInvalidated;
   PlayerController? _player;
   bool _minimized = false;
+  bool _miniSurfaceMounted = false;
   bool _notifyScheduled = false;
   bool _disposed = false;
 
@@ -41,6 +42,23 @@ class PlayerSessionController extends ChangeNotifier {
 
   /// 小窗是否应显示在应用根层之上。
   bool get minimized => _minimized && _player != null;
+
+  /// 小窗的视频渲染层是否仍在组件树中；为 true 时全屏页延后一帧挂载纹理，避免双绑定。
+  bool get miniSurfaceMounted => _miniSurfaceMounted;
+
+  /// 记录小窗视频层的挂载状态；卸载时通知等待接管纹理的全屏页。
+  void setMiniSurfaceMounted(bool mounted) {
+    if (_miniSurfaceMounted == mounted) return;
+    _miniSurfaceMounted = mounted;
+    if (!mounted) _notifySafely();
+  }
+
+  /// 应用退到后台且当前处于悬浮小窗模式时保存播放进度。
+  Future<void> onAppBackgrounded() async {
+    final active = _player;
+    if (!minimized || active == null) return;
+    await active.persistProgress();
+  }
 
   /// 以指定媒体启动或复用会话；同媒体从头播放会重置现有解码器位置。
   void start(MediaItem item, {bool startFromBeginning = false}) {
@@ -130,6 +148,7 @@ class PlayerSessionController extends ChangeNotifier {
     final player = _player;
     _player = null;
     _minimized = false;
+    _miniSurfaceMounted = false;
     if (player != null) player.dispose();
     super.dispose();
   }

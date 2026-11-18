@@ -8,6 +8,7 @@ import '../../data/models/api_catalog.dart';
 import '../../data/models/media_item.dart';
 import '../../data/models/media_types.dart';
 import '../../shared/interaction/tv_focus_collection.dart';
+import '../../shared/layout/preserve_covered_scroll.dart';
 import '../../shared/layout/scroll_to_top_app_bar_title.dart';
 import '../../shared/layout/section_header.dart';
 import '../../shared/media/media_actions.dart';
@@ -218,15 +219,18 @@ class _CatalogPageState extends State<CatalogPage>
                     tvPersonalPreview: tvPersonalPreview,
                     isTelevision: isTelevision,
                   )
-                : RefreshIndicator(
-                    onRefresh: _refresh,
-                    child: _buildScrollBody(
-                      context,
-                      allEmpty: allEmpty,
-                      personalItems: personalItems,
-                      openPersonalVideos: openPersonalVideos,
-                      tvPersonalPreview: tvPersonalPreview,
-                      isTelevision: isTelevision,
+                : PreserveCoveredScroll(
+                    controller: _scroll,
+                    child: RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: _buildScrollBody(
+                        context,
+                        allEmpty: allEmpty,
+                        personalItems: personalItems,
+                        openPersonalVideos: openPersonalVideos,
+                        tvPersonalPreview: tvPersonalPreview,
+                        isTelevision: isTelevision,
+                      ),
                     ),
                   ),
           ),

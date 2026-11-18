@@ -99,9 +99,20 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final controller = widget.controller;
     widget.onSpeedDialogChanged?.call(true);
     controller.pauseAutoHide();
-    final selected = await showPlayerSpeedSheet(
+    final selected = await showSingleChoiceSheet<double>(
       context,
-      controller: controller,
+      television: true,
+      title: '播放速度',
+      supportingText: '选择适合当前内容的播放倍速',
+      selectedValue: controller.speed,
+      choices: [
+        for (final speed in kTvPlaybackSpeeds)
+          BottomSheetChoice<double>(
+            value: speed,
+            label: '${speed}x',
+            icon: Icons.speed_rounded,
+          ),
+      ],
     );
     if (!mounted) return;
     widget.onSpeedDialogChanged?.call(false);
@@ -125,6 +136,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final offTrack = SubtitleTrack.no();
     final selected = await showSingleChoiceSheet<SubtitleTrack>(
       context,
+      television: true,
       title: '字幕',
       supportingText: '选择字幕轨道',
       selectedValue: controller.selectedSubtitle,
@@ -165,6 +177,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     final tracks = controller.audioTracks;
     final selected = await showSingleChoiceSheet<AudioTrack>(
       context,
+      television: true,
       title: '音轨',
       supportingText: '选择音频轨道',
       selectedValue: controller.selectedAudio,
@@ -200,7 +213,12 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     if (selection == null) return;
     widget.onSpeedDialogChanged?.call(true);
     controller.pauseAutoHide();
-    await showPlayerSelectionSheet(context, controller: selection, kind: kind);
+    await showPlayerSelectionSheet(
+      context,
+      controller: selection,
+      kind: kind,
+      television: true,
+    );
     if (!mounted) return;
     widget.onSpeedDialogChanged?.call(false);
     if (controller.playing && controller.error == null) {

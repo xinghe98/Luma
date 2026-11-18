@@ -93,11 +93,7 @@ void main() {
     await tester.pumpAndSettle();
     final second = find.byKey(const ValueKey('player-choice-q-2'));
     expect(second.hitTestable(), findsOneWidget);
-    expect(
-      tester.takeException(),
-      isNull,
-      reason: '清晰度面板不应抛出异常',
-    );
+    expect(tester.takeException(), isNull, reason: '清晰度面板不应抛出异常');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
@@ -162,10 +158,7 @@ void main() {
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('倍速'), findsOneWidget);
     for (final speed in [0.5, 1.0, 1.25, 1.5, 2.0]) {
-      expect(
-        find.byKey(ValueKey('player-speed-$speed')),
-        findsOneWidget,
-      );
+      expect(find.byKey(ValueKey('player-speed-$speed')), findsOneWidget);
     }
     await tester.tap(find.byKey(const ValueKey('player-speed-1.5')));
     await tester.pumpAndSettle();

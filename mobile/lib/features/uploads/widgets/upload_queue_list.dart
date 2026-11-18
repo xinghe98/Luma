@@ -65,7 +65,8 @@ class UploadQueueTile extends StatelessWidget {
   String _subtitle(BuildContext context) {
     switch (entry.status) {
       case ImageUploadStatus.pending:
-        return entry.errorMessage ?? formatUploadBytes(entry.image.contentLength);
+        return entry.errorMessage ??
+            formatUploadBytes(entry.image.contentLength);
       case ImageUploadStatus.uploading:
         final total = entry.image.contentLength;
         final sent = entry.sentBytes;

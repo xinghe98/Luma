@@ -181,11 +181,7 @@ void main() {
           final finder = find.byTooltip(tooltip);
           expect(finder, findsOneWidget, reason: '$tooltip 应存在');
           final rect = tester.getRect(finder);
-          expect(
-            rect.right,
-            lessThanOrEqualTo(320),
-            reason: '$tooltip 不应溢出',
-          );
+          expect(rect.right, lessThanOrEqualTo(320), reason: '$tooltip 不应溢出');
           expect(rect.left, greaterThanOrEqualTo(0));
         }
         // 次要操作收进溢出菜单后，320px + 任意缩放都不允许布局异常。

@@ -16,7 +16,9 @@ void main() {
         expect(
           await resolveAppDeviceProfile(
             deviceInfo: _FakeDeviceInfo(
-              androidInfo: _androidInfoWith(const ['android.software.leanback']),
+              androidInfo: _androidInfoWith(const [
+                'android.software.leanback',
+              ]),
             ),
             platform: platform,
             forceTelevision: true,
@@ -76,7 +78,9 @@ void main() {
       expect(
         await resolveAppDeviceProfile(
           deviceInfo: _FakeDeviceInfo(
-            androidInfo: _androidInfoWith(const ['android.hardware.touchscreen']),
+            androidInfo: _androidInfoWith(const [
+              'android.hardware.touchscreen',
+            ]),
           ),
           platform: TargetPlatform.android,
           forceTelevision: true,

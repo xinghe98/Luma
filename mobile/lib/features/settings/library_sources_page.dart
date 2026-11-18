@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
+import '../../core/extensions.dart';
 import '../../core/theme.dart';
 import '../../data/models/api_managed_source.dart';
 import '../../data/models/api_source.dart';
@@ -68,14 +69,10 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
           for (final item in _sources!) item.id == source.id ? updated : item,
         ];
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('视频用途已更新，重新扫描后作品库会自动整理')));
+      context.showLumaSnack('视频用途已更新，重新扫描后作品库会自动整理');
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('更新失败：$error')));
+      context.showLumaSnack('更新失败：${presentUserError(error)}');
     } finally {
       if (mounted) setState(() => _saving.remove(source.id));
     }

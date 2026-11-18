@@ -43,10 +43,7 @@ class ActiveFilterBar extends StatelessWidget {
           InputChip(
             label: const Text('仅收藏'),
             onDeleted: () => controller.applyFilters(
-              LibraryFilters(
-                status: controller.status,
-                favoritesOnly: false,
-              ),
+              LibraryFilters(status: controller.status, favoritesOnly: false),
             ),
           ),
         TextButton(

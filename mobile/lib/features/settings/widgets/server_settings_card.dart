@@ -64,10 +64,7 @@ class ServerSettingsCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: LumaSpacing.xxs),
-                    Text(
-                      server.address,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    Text(server.address, style: theme.textTheme.bodySmall),
                     Text(
                       [
                         if (server.platform != null)
@@ -78,15 +75,11 @@ class ServerSettingsCard extends StatelessWidget {
                         if (server.version != null)
                           'Version: ${server.version}',
                       ].join(' · '),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: muted,
-                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
                     ),
                     Text(
                       networkLabel,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: muted,
-                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
                     ),
                   ],
                 ),

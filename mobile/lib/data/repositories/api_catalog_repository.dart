@@ -34,5 +34,4 @@ final class ApiCatalogRepository implements CatalogRepository {
       revision: data['revision'] as int? ?? revision + 1,
     );
   }
-
 }

@@ -94,8 +94,7 @@ void main() {
   Finder deleteButton() => find.byTooltip('删除图片');
 
   /// 确认对话框里的「永久删除」按钮。
-  Finder confirmDeleteButton() =>
-      find.widgetWithText(FilledButton, '永久删除');
+  Finder confirmDeleteButton() => find.widgetWithText(FilledButton, '永久删除');
 
   ImageGalleryController galleryOf(
     List<MediaItem> items, {
@@ -409,10 +408,7 @@ void main() {
       final repository = MockMediaRepository();
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(tester, items, gallery, dependencies: dependencies);
 
@@ -432,10 +428,7 @@ void main() {
       final repository = MockMediaRepository();
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(tester, items, gallery, dependencies: dependencies);
 
@@ -454,10 +447,7 @@ void main() {
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
       dependencies.media.rememberAll(items);
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(tester, items, gallery, dependencies: dependencies);
 
@@ -526,10 +516,7 @@ void main() {
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
       dependencies.media.rememberAll(items);
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(tester, items, gallery, dependencies: dependencies);
 
@@ -557,10 +544,7 @@ void main() {
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
       dependencies.media.rememberAll(items);
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(
         tester,
@@ -585,10 +569,7 @@ void main() {
       final dependencies = dependenciesWith(repository);
       final items = galleryItems();
       dependencies.media.rememberAll(items);
-      final gallery = galleryOf(
-        items,
-        isRemoved: dependencies.media.isDeleted,
-      );
+      final gallery = galleryOf(items, isRemoved: dependencies.media.isDeleted);
       addTearDown(gallery.dispose);
       await openGallery(
         tester,

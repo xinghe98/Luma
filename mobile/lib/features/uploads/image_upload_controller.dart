@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/extensions.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/models/api_source.dart';
 import '../../data/models/image_upload_result.dart';
@@ -102,6 +103,7 @@ final class ImageUploadController extends ChangeNotifier {
   UploadSourcesState _sourcesState = UploadSourcesState.loading;
   Object? _sourcesError;
   String? _selectedSourceId;
+  String? _lastUsedSourceId;
   bool _picking = false;
   bool _uploading = false;
   bool _cancelRequested = false;
@@ -116,6 +118,9 @@ final class ImageUploadController extends ChangeNotifier {
   UploadSourcesState get sourcesState => _sourcesState;
   Object? get sourcesError => _sourcesError;
   String? get selectedSourceId => _selectedSourceId;
+
+  /// 当前身份最近一次成功上传的媒体源 id，供选择器展示标记。
+  String? get lastUsedSourceId => _lastUsedSourceId;
   bool get picking => _picking;
   bool get uploading => _uploading;
 
@@ -148,17 +153,19 @@ final class ImageUploadController extends ChangeNotifier {
     return null;
   }
 
-  /// 初始化：拉来源列表并恢复该身份的上次成功目标。
+  /// 初始化或重试拉取已启用来源列表，并恢复该身份的上次成功目标。
   /// 已选文件在刷新/重试期间保持队列，不因来源加载而丢失。
-  Future<void> load() async {
+  Future<void> load({bool refresh = true}) async {
     if (_disposed || !_assertSession()) return;
     _sourcesState = UploadSourcesState.loading;
     _sourcesError = null;
     _notify();
     try {
-      final list = await _sources.list();
+      final list = await _sources.list(refresh: refresh);
       if (_disposed || !_assertSession()) return;
-      _sourcesList = list;
+      _sourcesList = list
+          .where((source) => source.enabled)
+          .toList(growable: false);
       _sourcesState = UploadSourcesState.ready;
       await _restoreTarget();
     } on Object catch (error) {
@@ -169,10 +176,10 @@ final class ImageUploadController extends ChangeNotifier {
     _notify();
   }
 
-  /// 刷新来源列表但保留已选队列；当前选中目标失效时清空选中。
-  Future<void> refreshSources() => load();
+  /// 强制向服务端重新拉取已启用来源列表，保留已选队列；失效选中项自动清空。
+  Future<void> refreshSources() => load(refresh: true);
 
-  /// 打开系统多选；返回是否新增了图片。
+  /// 打开系统多选；返回是否新增或恢复了待传图片。
   /// picker 抛错或全部项因校验失败被剔除时设置 [pickError]，返回 false。
   Future<bool> pickImages() async {
     if (_disposed || _picking || _uploading || !_assertSession()) {
@@ -185,7 +192,9 @@ final class ImageUploadController extends ChangeNotifier {
     try {
       final picked = await _picker.pick();
       if (_disposed || picked == null || !_assertSession()) return false;
-      final existing = _queue.map((entry) => entry.image.path).toSet();
+      final indexByPath = <String, int>{
+        for (var i = 0; i < _queue.length; i++) _queue[i].image.path: i,
+      };
       final rejected = <RejectedImage>[];
       var added = false;
       for (final image in picked) {
@@ -200,8 +209,14 @@ final class ImageUploadController extends ChangeNotifier {
           );
           continue;
         }
-        if (existing.add(image.path)) {
+        final existingIndex = indexByPath[image.path];
+        if (existingIndex == null) {
+          indexByPath[image.path] = _queue.length;
           _queue.add(ImageUploadEntry(image: image));
+          added = true;
+        } else if (_queue[existingIndex].status == ImageUploadStatus.failed) {
+          // 允许重新选中先前失败的文件以恢复为待上传。
+          _queue[existingIndex] = ImageUploadEntry(image: image);
           added = true;
         }
       }
@@ -214,7 +229,8 @@ final class ImageUploadController extends ChangeNotifier {
       if (added || _pickError != null) _notify();
       return added;
     } on Object catch (error) {
-      _pickError = '无法打开图片选择器：$error';
+      _pickError =
+          '无法打开图片选择器：${presentUserError(error, fallback: '请检查系统文件访问权限')}';
       _notify();
       return false;
     } finally {
@@ -236,18 +252,19 @@ final class ImageUploadController extends ChangeNotifier {
     if (list == null || _disposed || _uploading || _sessionInvalidated) {
       return;
     }
-    if (!list.any((source) => source.id == sourceId)) return;
+    if (!list.any((source) => source.id == sourceId && source.enabled)) return;
     _selectedSourceId = sourceId;
     _notify();
   }
 
-  /// 清除某个待传项；已成功或正在上传的项不可移除。
+  /// 清除某个待传或失败项；已成功或正在上传期间不可移除。
   void removeAt(int index) {
-    if (_disposed ||
-        _uploading ||
-        index < 0 ||
-        index >= _queue.length ||
-        _queue[index].status != ImageUploadStatus.pending) {
+    if (_disposed || _uploading || index < 0 || index >= _queue.length) {
+      return;
+    }
+    final status = _queue[index].status;
+    if (status != ImageUploadStatus.pending &&
+        status != ImageUploadStatus.failed) {
       return;
     }
     _queue.removeAt(index);
@@ -326,6 +343,7 @@ final class ImageUploadController extends ChangeNotifier {
     if (_disposed || _uploading) return;
     _queue.clear();
     _selectedSourceId = null;
+    _lastUsedSourceId = null;
     _sourcesList = null;
     _sourcesState = UploadSourcesState.loading;
     _sourcesError = null;
@@ -392,9 +410,9 @@ final class ImageUploadController extends ChangeNotifier {
       }
       _queue[index] = _failedEntry(
         entry,
-        message: inner is ApiException
-            ? inner.message
-            : (error.message ?? '网络请求失败'),
+        message: error.type == DioExceptionType.cancel
+            ? '上传已取消，可点击重试'
+            : presentUserError(error, fallback: '网络请求失败'),
         retryable: _isRetryable(error),
       );
     } on ApiException catch (error) {
@@ -420,7 +438,7 @@ final class ImageUploadController extends ChangeNotifier {
       if (_disposed) return;
       _queue[index] = _failedEntry(
         entry,
-        message: error.toString(),
+        message: presentUserError(error, fallback: '上传失败，请重试'),
         retryable: true,
       );
     }
@@ -461,7 +479,9 @@ final class ImageUploadController extends ChangeNotifier {
     try {
       final list = await _sources.list(refresh: true);
       if (_disposed) return;
-      _sourcesList = list;
+      _sourcesList = list
+          .where((source) => source.enabled)
+          .toList(growable: false);
       _sourcesState = UploadSourcesState.ready;
       _notify();
     } on Object {
@@ -492,7 +512,8 @@ final class ImageUploadController extends ChangeNotifier {
 
   /// 根据 Dio/ApiException 决定是否允许手动重试。
   bool _isRetryable(DioException error) {
-    if (error.type == DioExceptionType.cancel) return false;
+    // 用户主动取消上传后允许重新提交；会话切换已在前序逻辑冻结队列。
+    if (error.type == DioExceptionType.cancel) return true;
     final inner = error.error;
     if (inner is ApiException) return _isRetryableCode(inner);
     return true;
@@ -516,6 +537,7 @@ final class ImageUploadController extends ChangeNotifier {
     final list = _sourcesList;
     if (list == null || list.isEmpty) {
       _selectedSourceId = null;
+      _lastUsedSourceId = null;
       return;
     }
     String? saved;
@@ -526,12 +548,15 @@ final class ImageUploadController extends ChangeNotifier {
     }
     if (_disposed) return;
     if (saved != null && list.any((source) => source.id == saved)) {
+      _lastUsedSourceId = saved;
       _selectedSourceId = saved;
     } else if (saved == null && list.length == 1) {
       // 只有从未保存过目标、且只有一个来源时才自动选中；
       // 保存目标失效必须让用户显式重选。
+      _lastUsedSourceId = null;
       _selectedSourceId = list.first.id;
     } else {
+      _lastUsedSourceId = null;
       _selectedSourceId = null;
     }
     _notify();
@@ -539,6 +564,8 @@ final class ImageUploadController extends ChangeNotifier {
 
   /// 上传成功后持久化目标；失败静默忽略，不阻塞队列推进。
   Future<void> _rememberTarget(String sourceId) async {
+    _lastUsedSourceId = sourceId;
+    _notify();
     try {
       await _targets.write(_identityKey, sourceId);
     } on Object {
@@ -548,6 +575,7 @@ final class ImageUploadController extends ChangeNotifier {
 
   /// 清除该身份保存的上传目标；目标被撤权/删除时调用。
   Future<void> _forgetTarget() async {
+    _lastUsedSourceId = null;
     try {
       await _targets.clear(_identityKey);
     } on Object {

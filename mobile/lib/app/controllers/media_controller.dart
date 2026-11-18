@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/extensions.dart';
 import '../../data/models/media_item.dart';
 import '../../data/models/api_tag.dart';
 import '../../data/models/media_filter.dart';
@@ -147,7 +148,11 @@ class MediaController extends ChangeNotifier {
     int? limit,
   }) async {
     final generation = _sessionGeneration;
-    final page = await _repository.searchPage(filter, cursor: cursor, limit: limit);
+    final page = await _repository.searchPage(
+      filter,
+      cursor: cursor,
+      limit: limit,
+    );
     _ensureSession(generation);
     return MediaListPage(
       items: _withoutDeleted(page.items),
@@ -173,7 +178,8 @@ class MediaController extends ChangeNotifier {
     try {
       var deletionCount = _deletedIds.length;
       var total = await _repository.countMedia();
-      while (!_disposed && sessionGeneration == _sessionGeneration &&
+      while (!_disposed &&
+          sessionGeneration == _sessionGeneration &&
           deletionCount != _deletedIds.length) {
         deletionCount = _deletedIds.length;
         total = await _repository.countMedia();
@@ -187,6 +193,22 @@ class MediaController extends ChangeNotifier {
     }
   }
 
+  /// 读取单个媒体的完整详情并同步缓存，不改动共享加载态，供详情路由独立管理刷新与报错。
+  Future<MediaItem?> fetchDetail(String id) async {
+    final sessionGeneration = _sessionGeneration;
+    final before = _byId[id];
+    final item = await _repository.loadDetail(id);
+    if (_disposed || sessionGeneration != _sessionGeneration) return null;
+    final changedHome = _cacheAndReplaceHome(item);
+    final changedContinue = _syncContinueWatchingItem(item);
+    if (changedHome ||
+        changedContinue ||
+        (before != null && !identical(before, item))) {
+      notifyListeners();
+    }
+    return _byId[id];
+  }
+
   Future<void> loadDetail(String id) async {
     final sessionGeneration = _sessionGeneration;
     _detailError = null;
@@ -196,10 +218,11 @@ class MediaController extends ChangeNotifier {
       final item = await _repository.loadDetail(id);
       if (_disposed || sessionGeneration != _sessionGeneration) return;
       _cacheAndReplaceHome(item);
+      _syncContinueWatchingItem(item);
       _detailError = null;
     } on Object catch (error) {
       if (_disposed || sessionGeneration != _sessionGeneration) return;
-      _detailError = error.toString();
+      _detailError = presentUserError(error, fallback: '媒体详情加载失败，请稍后重试');
     } finally {
       if (!_disposed && sessionGeneration == _sessionGeneration) {
         _detailLoading = false;
@@ -227,10 +250,7 @@ class MediaController extends ChangeNotifier {
     await request;
   }
 
-  Future<void> _warmRepositoryStream(
-    String id,
-    int sessionGeneration,
-  ) async {
+  Future<void> _warmRepositoryStream(String id, int sessionGeneration) async {
     try {
       await _repository.warmStream(id);
       if (_disposed || sessionGeneration != _sessionGeneration) return;
@@ -261,7 +281,7 @@ class MediaController extends ChangeNotifier {
     } on Object catch (error) {
       if (generation != _loadGeneration) return;
       _loadState = LoadState.error;
-      _loadError = error.toString();
+      _loadError = presentUserError(error, fallback: '媒体列表加载失败，请稍后重试');
     }
     notifyListeners();
   }
@@ -415,23 +435,38 @@ class MediaController extends ChangeNotifier {
     return changedHomeItem;
   }
 
-  void _syncContinueWatchingItem(MediaItem updated) {
+  bool _syncContinueWatchingItem(MediaItem updated) {
     final continueIndex = _continueWatching.indexWhere(
       (item) => item.id == updated.id,
     );
-    if (continueIndex < 0) return;
-    _continueWatching = [..._continueWatching]..[continueIndex] = updated;
+    if (continueIndex < 0) return false;
+    final changed = !identical(_continueWatching[continueIndex], updated);
+    if (changed) {
+      _continueWatching = [..._continueWatching]..[continueIndex] = updated;
+    }
     _byId
       ..remove(updated.id)
       ..[updated.id] = updated;
     _trimRememberedItems();
+    return changed;
   }
 
+  /// 刷新首页摘要时保留当前会话已记住的详情或分页条目，避免后台刷新清空正在浏览的详情页。
   void _rebuildIndex() {
-    _byId
-      ..clear()
-      ..addEntries(_continueWatching.map((item) => MapEntry(item.id, item)))
-      ..addEntries(_items.map((item) => MapEntry(item.id, item)));
+    for (final id in _deletedIds) {
+      _byId.remove(id);
+    }
+    for (final item in _continueWatching) {
+      _byId
+        ..remove(item.id)
+        ..[item.id] = item;
+    }
+    for (final item in _items) {
+      _byId
+        ..remove(item.id)
+        ..[item.id] = item;
+    }
+    _trimRememberedItems();
   }
 
   void _trimRememberedItems() {

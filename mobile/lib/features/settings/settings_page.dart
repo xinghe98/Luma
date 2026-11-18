@@ -140,6 +140,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             onPressed: canScan
                                 ? () => settings.startScan(
                                     onComplete: () async {
+                                      dependencies.catalog.invalidateAll();
                                       await dependencies.media.refresh();
                                       if (!context.mounted) return;
                                       context.showLumaSnack(

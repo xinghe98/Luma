@@ -240,7 +240,10 @@ void main() {
     final personalTop = tester.getTopLeft(personalTitle).dy;
     final seriesShelfBottom = tester.getBottomLeft(find.text('查看全部').at(1)).dy;
     // 个人视频标题应明显低于电视剧货架，且与货架底部至少隔开 lg 量级间距。
-    expect(personalTop - seriesShelfBottom, greaterThanOrEqualTo(LumaSpacing.md));
+    expect(
+      personalTop - seriesShelfBottom,
+      greaterThanOrEqualTo(LumaSpacing.md),
+    );
     expect(personalTop, greaterThan(seriesTop));
   });
 }
@@ -299,10 +302,7 @@ class _PagedPersonalVideoRepository extends MockMediaRepository {
           artSeed: index,
         ),
     ];
-    return MediaListPage(
-      items: items,
-      nextCursor: end < total ? '$end' : null,
-    );
+    return MediaListPage(items: items, nextCursor: end < total ? '$end' : null);
   }
 }
 

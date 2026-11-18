@@ -28,11 +28,7 @@ class PlayerEndedOverlay extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.replay_rounded,
-            size: 48,
-            color: extras.onPlayerInk,
-          ),
+          Icon(Icons.replay_rounded, size: 48, color: extras.onPlayerInk),
           const SizedBox(height: LumaSpacing.sm),
           Text(
             '已播放完毕',

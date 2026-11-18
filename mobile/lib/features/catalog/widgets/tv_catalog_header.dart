@@ -163,7 +163,10 @@ class _CatalogMasthead extends StatelessWidget {
   Widget build(BuildContext context) {
     final heading = Row(
       children: [
-        if (showBack) ...[const BackButton(), const SizedBox(width: LumaSpacing.sm)],
+        if (showBack) ...[
+          const BackButton(),
+          const SizedBox(width: LumaSpacing.sm),
+        ],
         Expanded(
           child: Text(title, style: Theme.of(context).textTheme.headlineLarge),
         ),

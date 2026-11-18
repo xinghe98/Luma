@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../data/models/api_catalog.dart';
 import '../../shared/interaction/tv_focus_collection.dart';
 import '../../shared/interaction/tv_key_bindings.dart';
+import '../../shared/layout/preserve_covered_scroll.dart';
 import '../../shared/layout/tv_content_frame.dart';
 import '../../shared/media/media_card.dart';
 import '../../shared/media/tv_media_grid.dart';
@@ -249,7 +250,7 @@ class CatalogCollectionBodyState extends State<CatalogCollectionBody>
                 const SliverToBoxAdapter(
                   child: LinearProgressIndicator(minHeight: 2),
                 ),
-              if (isTelevision && controller.state == CatalogLoadState.error)
+              if (controller.state == CatalogLoadState.error)
                 SliverToBoxAdapter(
                   child: ErrorState(
                     compact: true,
@@ -291,7 +292,10 @@ class CatalogCollectionBodyState extends State<CatalogCollectionBody>
                                 ),
                             itemBuilder: (context, index) {
                               final item = controller.items[index];
-                              final heroTag = CatalogCard.heroTagFor(item);
+                              final heroTag = CatalogCard.heroTagFor(
+                                item,
+                                scope: 'collection',
+                              );
                               return RepaintBoundary(
                                 child: CatalogCard(
                                   item: item,
@@ -311,9 +315,12 @@ class CatalogCollectionBodyState extends State<CatalogCollectionBody>
           ],
         );
         if (!isTelevision) {
-          return RefreshIndicator(
-            onRefresh: controller.load,
-            child: scrollBody,
+          return PreserveCoveredScroll(
+            controller: _scroll,
+            child: RefreshIndicator(
+              onRefresh: controller.load,
+              child: scrollBody,
+            ),
           );
         }
         // TV 外层集合承担海报网格的方向移动与离屏滚动交接。

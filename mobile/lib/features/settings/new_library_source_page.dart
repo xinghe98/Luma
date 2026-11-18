@@ -118,7 +118,7 @@ class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
       );
       if (mounted) Navigator.of(context).pop(created);
     } on Object catch (error) {
-      if (mounted) context.showLumaSnack('新增失败：$error');
+      if (mounted) context.showLumaSnack('新增失败：${presentUserError(error)}');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

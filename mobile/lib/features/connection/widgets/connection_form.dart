@@ -164,9 +164,9 @@ class _ConnectionFormState extends State<ConnectionForm> {
                 ),
               ),
             );
-            if (widget.television &&
-                (constraints.maxWidth < 400 ||
-                    MediaQuery.textScalerOf(context).scale(18) > 25)) {
+            final minRowWidth = widget.television ? 400.0 : 340.0;
+            if (constraints.maxWidth < minRowWidth ||
+                MediaQuery.textScalerOf(context).scale(18) > 25) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

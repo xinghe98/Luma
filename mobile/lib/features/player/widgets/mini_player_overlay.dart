@@ -2,8 +2,9 @@
 // 挂在 MaterialApp.builder 根 Stack 最上层，盖过路由页与图片预览等 Dialog。
 // 不依赖 Navigator Overlay（根层无 Overlay），避免 Tooltip/InkWell 报错。
 import 'dart:async';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
@@ -12,8 +13,11 @@ import '../player_session_controller.dart';
 import 'player_control_button.dart';
 import 'player_video_surface.dart';
 
-bool get _isWindowsDesktop =>
-    Platform.isWindows && Platform.environment['FLUTTER_TEST'] != 'true';
+bool get _isDesktopPlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux);
 
 class MiniPlayerOverlay extends StatelessWidget {
   /// 根据会话状态显示小窗，并由调用方负责打开对应的全屏路由。
@@ -22,11 +26,15 @@ class MiniPlayerOverlay extends StatelessWidget {
     required this.session,
     required this.onExpand,
     this.interactive = true,
+    this.isDesktop,
   });
 
   final PlayerSessionController session;
   final ValueChanged<String> onExpand;
   final bool interactive;
+
+  /// 可选覆盖桌面交互模式；默认按当前目标平台判断。
+  final bool? isDesktop;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -35,7 +43,9 @@ class MiniPlayerOverlay extends StatelessWidget {
       final player = session.player;
       if (!session.minimized || player == null) return const SizedBox.shrink();
       final card = _MiniPlayerCard(
+        session: session,
         controller: player,
+        isDesktop: isDesktop ?? _isDesktopPlatform,
         onClose: () => unawaited(session.close()),
         onExpand: () {
           // 先卸小窗纹理并隐藏，再推全屏页挂载，避免双绑定。
@@ -50,12 +60,16 @@ class MiniPlayerOverlay extends StatelessWidget {
 
 class _MiniPlayerCard extends StatefulWidget {
   const _MiniPlayerCard({
+    required this.session,
     required this.controller,
+    required this.isDesktop,
     required this.onClose,
     required this.onExpand,
   });
 
+  final PlayerSessionController session;
   final PlayerController controller;
+  final bool isDesktop;
   final VoidCallback onClose;
   final VoidCallback onExpand;
 
@@ -69,6 +83,7 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
   double _scaleAtStart = 1;
   final Set<int> _activePointers = <int>{};
   int? _tapPointer;
+  PointerDeviceKind? _tapPointerKind;
   Offset? _tapStartPosition;
   bool _canRevealControls = false;
   Offset? _doubleTapPosition;
@@ -78,7 +93,23 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
   Timer? _tapTimer;
 
   @override
+  void initState() {
+    super.initState();
+    widget.session.setMiniSurfaceMounted(true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MiniPlayerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.setMiniSurfaceMounted(false);
+      widget.session.setMiniSurfaceMounted(true);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.session.setMiniSurfaceMounted(false);
     _feedbackTimer?.cancel();
     _tapTimer?.cancel();
     super.dispose();
@@ -88,7 +119,9 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
   void _handleDoubleTap(double width) {
     _tapTimer?.cancel();
     _tapTimer = null;
-    if (_isWindowsDesktop) {
+    if (widget.isDesktop &&
+        _tapPointerKind != PointerDeviceKind.touch &&
+        _tapPointerKind != PointerDeviceKind.stylus) {
       widget.onExpand();
       return;
     }
@@ -128,9 +161,13 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
     setState(() => _controlsVisible = !_controlsVisible);
   }
 
-  /// 等待双击识别结束，避免双击手势同时切换操作按钮。
-  void _scheduleControlToggle() {
-    if (_isWindowsDesktop) return;
+  /// 等待双击识别结束，避免双击手势同时切换操作按钮；桌面触屏点按同样允许唤出按钮。
+  void _scheduleControlToggle(PointerDeviceKind? kind) {
+    if (widget.isDesktop &&
+        kind != PointerDeviceKind.touch &&
+        kind != PointerDeviceKind.stylus) {
+      return;
+    }
     _tapTimer?.cancel();
     _tapTimer = Timer(const Duration(milliseconds: 100), () {
       if (mounted) _toggleControls();
@@ -141,6 +178,7 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
   void _handlePointerDown(PointerDownEvent event) {
     if (_activePointers.isEmpty) {
       _tapPointer = event.pointer;
+      _tapPointerKind = event.kind;
       _tapStartPosition = event.localPosition;
       _canRevealControls = true;
     }
@@ -157,8 +195,9 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
 
   void _handlePointerEnd(PointerEvent event) {
     final shouldReveal = event.pointer == _tapPointer && _canRevealControls;
+    final kind = _tapPointerKind;
     _activePointers.remove(event.pointer);
-    if (shouldReveal) _scheduleControlToggle();
+    if (shouldReveal) _scheduleControlToggle(kind);
     if (_activePointers.isEmpty) {
       _tapPointer = null;
       _tapStartPosition = null;
@@ -169,19 +208,22 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
+    final isDesktop = widget.isDesktop;
     final baseWidth = (mediaQuery.size.width - LumaSpacing.lg * 2)
-        .clamp(160.0, _isWindowsDesktop ? 320.0 : 280.0)
+        .clamp(160.0, isDesktop ? 320.0 : 280.0)
         .toDouble();
-    final compactWidth = _isWindowsDesktop
+    final compactWidth = isDesktop
         ? baseWidth.clamp(240.0, 320.0).toDouble()
         : (baseWidth < 220 ? baseWidth : 220.0);
     final maxScale = (mediaQuery.size.width - LumaSpacing.md) / compactWidth;
     final scale = _scale.clamp(0.8, maxScale.clamp(1.0, 1.7)).toDouble();
     final width = compactWidth * scale;
     final height = width / 1.6;
+    final hasBottomNav =
+        mediaQuery.size.width < LumaLayout.navigationRailBreakpoint;
     final safeBottom =
         mediaQuery.padding.bottom +
-        (_isWindowsDesktop ? 0 : LumaLayout.navigationBarHeight);
+        (hasBottomNav ? LumaLayout.navigationBarHeight : 0);
     final base = Offset(
       mediaQuery.size.width - width - LumaSpacing.md,
       mediaQuery.size.height - height - safeBottom - LumaSpacing.md,
@@ -201,17 +243,15 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
       child: Semantics(
         container: true,
         label: '正在小窗播放：${widget.controller.item.title}',
-        hint: _isWindowsDesktop
+        hint: isDesktop
             ? '鼠标拖动可移动，右下角可缩放，双击还原播放器'
             : '单击显示或隐藏操作按钮；拖动移动，双指缩放；双击左侧快退、中间播放暂停、右侧快进',
         child: MouseRegion(
-          cursor: _isWindowsDesktop
-              ? SystemMouseCursors.move
-              : MouseCursor.defer,
-          onEnter: _isWindowsDesktop
+          cursor: isDesktop ? SystemMouseCursors.move : MouseCursor.defer,
+          onEnter: isDesktop
               ? (_) => setState(() => _controlsVisible = true)
               : null,
-          onExit: _isWindowsDesktop
+          onExit: isDesktop
               ? (_) => setState(() => _controlsVisible = false)
               : null,
           child: Material(
@@ -379,7 +419,7 @@ class _MiniPlayerCardState extends State<_MiniPlayerCard> {
                       ),
                     ),
                   ),
-                  if (_isWindowsDesktop)
+                  if (isDesktop)
                     Positioned(
                       right: 0,
                       bottom: 0,

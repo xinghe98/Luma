@@ -76,9 +76,13 @@ void main() {
     session.update(origin: session.origin, token: 'new-account');
     await expectLater(
       deletion,
-      throwsA(isA<ApiException>().having(
-        (error) => error.code, 'code', 'SESSION_CHANGED',
-      )),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.code,
+          'code',
+          'SESSION_CHANGED',
+        ),
+      ),
     );
     expect(requests, 0);
   });
@@ -99,9 +103,15 @@ void main() {
     final dio = Dio()..interceptors.add(ApiSessionInterceptor(session));
     addTearDown(dio.close);
     final api = ApiClient(dio);
-    await expectLater(api.deleteImage('image-id'), throwsA(isA<ApiException>()));
+    await expectLater(
+      api.deleteImage('image-id'),
+      throwsA(isA<ApiException>()),
+    );
     status = HttpStatus.noContent;
-    expect((await api.deleteImage('image-id')).statusCode, HttpStatus.noContent);
+    expect(
+      (await api.deleteImage('image-id')).statusCode,
+      HttpStatus.noContent,
+    );
   });
 
   test('resource access only authenticates same-origin URLs', () {

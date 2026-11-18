@@ -115,9 +115,7 @@ void main() {
     }
   });
 
-  testWidgets('buffering overlay shows Chinese status text', (
-    tester,
-  ) async {
+  testWidgets('buffering overlay shows Chinese status text', (tester) async {
     final harness = _WidgetHarness.create();
     try {
       harness.player.debugSetBuffering(true);
@@ -143,9 +141,7 @@ void main() {
     }
   });
 
-  testWidgets('buffering timeout upgrades to retryable error', (
-    tester,
-  ) async {
+  testWidgets('buffering timeout upgrades to retryable error', (tester) async {
     final harness = _WidgetHarness.create(
       bufferingTimeout: const Duration(milliseconds: 20),
     );
@@ -229,43 +225,46 @@ void main() {
     );
   });
 
-  testWidgets('initialization timeout shows retry copy and cannot notify later', (
-    tester,
-  ) async {
-    final harness = _WidgetHarness.create(
-      initializationTimeout: const Duration(milliseconds: 20),
-    );
-    var notifications = 0;
-    harness.player.addListener(() => notifications++);
-    try {
-      harness.player.debugBeginInitialization();
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData.dark(),
-          home: Scaffold(
-            body: PlayerScene(
-              controller: harness.player,
-              interaction: harness.interaction,
-              onBack: () {},
-              onMinimize: () {},
-              onRotate: null,
+  testWidgets(
+    'initialization timeout shows retry copy and cannot notify later',
+    (tester) async {
+      final harness = _WidgetHarness.create(
+        initializationTimeout: const Duration(milliseconds: 20),
+      );
+      var notifications = 0;
+      harness.player.addListener(() => notifications++);
+      try {
+        harness.player.debugBeginInitialization();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: Scaffold(
+              body: PlayerScene(
+                controller: harness.player,
+                interaction: harness.interaction,
+                onBack: () {},
+                onMinimize: () {},
+                onRotate: null,
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 25));
-      expect(find.text('视频准备时间过长，请重试'), findsOneWidget);
-      expect(find.text('重试播放'), findsOneWidget);
-      final notifiedBeforeDispose = notifications;
-      harness.player.dispose();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(notifications, notifiedBeforeDispose);
-    } finally {
-      harness.dispose();
-    }
-  });
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(find.text('视频准备时间过长，请重试'), findsOneWidget);
+        expect(find.text('重试播放'), findsOneWidget);
+        final notifiedBeforeDispose = notifications;
+        harness.player.dispose();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(notifications, notifiedBeforeDispose);
+      } finally {
+        harness.dispose();
+      }
+    },
+  );
 
-  testWidgets('initialization does not arm the rebuffer watchdog', (tester) async {
+  testWidgets('initialization does not arm the rebuffer watchdog', (
+    tester,
+  ) async {
     final harness = _WidgetHarness.create(
       initializationTimeout: const Duration(seconds: 1),
       bufferingTimeout: const Duration(milliseconds: 20),

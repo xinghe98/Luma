@@ -28,14 +28,23 @@ class LibraryController extends ChangeNotifier {
        _type = fixedType {
     _media?.addListener(_onMediaChanged);
     if (media != null || initialItems.isNotEmpty) {
+      final maxSeed = pageSize < 12 ? pageSize : 12;
       final seed = initialItems.isNotEmpty
           ? initialItems
-                .take(pageSize < 12 ? pageSize : 12)
+                .where(
+                  (item) =>
+                      (_type == null || item.type == _type) &&
+                      (_fixedLibraryKind == null ||
+                          item.libraryKind == _fixedLibraryKind) &&
+                      (_status == null || item.watchStatus == _status) &&
+                      (!_favoritesOnly || item.isFavorite),
+                )
+                .take(maxSeed)
                 .toList(growable: false)
           : filterMediaItems(
               media!.items,
               _filter,
-            ).take(pageSize < 12 ? pageSize : 12).toList(growable: false);
+            ).take(maxSeed).toList(growable: false);
       _remoteItems = seed
           .where((item) => !(_media?.isDeleted(item.id) ?? false))
           .toList(growable: false);
@@ -114,7 +123,10 @@ class LibraryController extends ChangeNotifier {
   /// [items] 仅在尚未启动远程分页时用于本地筛选（测试/兜底）。
   List<MediaItem> visibleItems([List<MediaItem>? items]) {
     if (_started) return _visibleItems;
-    final visible = filterMediaItems(items ?? _media?.items ?? const [], _filter);
+    final visible = filterMediaItems(
+      items ?? _media?.items ?? const [],
+      _filter,
+    );
     visible.removeWhere((item) => _media?.isDeleted(item.id) ?? false);
     return visible;
   }
@@ -196,6 +208,7 @@ class LibraryController extends ChangeNotifier {
     final media = _media;
     if (media == null) return;
     final generation = ++_requestGeneration;
+    final previousCursor = _nextCursor;
     _loadState = LoadState.loading;
     _loadingMore = false;
     _loadMoreError = false;
@@ -218,6 +231,7 @@ class LibraryController extends ChangeNotifier {
       _rebuildVisible();
     } on Object {
       if (_disposed || generation != _requestGeneration) return;
+      if (!replaceCriteria) _nextCursor = previousCursor;
       _loadState = LoadState.error;
     }
     notifyListeners();

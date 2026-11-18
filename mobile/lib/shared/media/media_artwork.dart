@@ -32,6 +32,7 @@ class MediaArtwork extends StatelessWidget {
   static const heroThumbnailCacheWidth = 640;
   static const heroThumbnailCacheHeight = 400;
 
+  /// Hero 飞行期间始终使用列表侧卡片子树，避免详情页裁剪比例在返回过渡时变形。
   static Widget preserveSourceHeroFlight(
     BuildContext flightContext,
     Animation<double> animation,
@@ -39,8 +40,10 @@ class MediaArtwork extends StatelessWidget {
     BuildContext fromHeroContext,
     BuildContext toHeroContext,
   ) {
-    final sourceHero = fromHeroContext.widget as Hero;
-    return sourceHero.child;
+    final endpoint = flightDirection == HeroFlightDirection.push
+        ? fromHeroContext.widget as Hero
+        : toHeroContext.widget as Hero;
+    return endpoint.child;
   }
 
   @override

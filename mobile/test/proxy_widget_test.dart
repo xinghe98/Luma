@@ -137,68 +137,70 @@ void main() {
     await controller.disposeProxy();
   });
 
-  testWidgets('saved proxy dialog stacks primary and secondary actions vertically', (
-    tester,
-  ) async {
-    final controller = _controller(_WidgetNative());
-    await controller.load();
-    await controller.importFromClipboard('vmess://fixture');
-    await _pumpAction(tester, controller);
+  testWidgets(
+    'saved proxy dialog stacks primary and secondary actions vertically',
+    (tester) async {
+      final controller = _controller(_WidgetNative());
+      await controller.load();
+      await controller.importFromClipboard('vmess://fixture');
+      await _pumpAction(tester, controller);
 
-    await tester.tap(find.text('代理'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('代理'));
+      await tester.pumpAndSettle();
 
-    final startFinder = find.widgetWithText(FilledButton, '启动代理');
-    final replaceFinder = find.widgetWithText(TextButton, '更换节点');
-    final deleteFinder = find.widgetWithText(TextButton, '删除');
-    final start = tester.getCenter(startFinder);
-    final replace = tester.getCenter(replaceFinder);
-    final delete = tester.getCenter(deleteFinder);
-    final startSize = tester.getSize(startFinder);
+      final startFinder = find.widgetWithText(FilledButton, '启动代理');
+      final replaceFinder = find.widgetWithText(TextButton, '更换节点');
+      final deleteFinder = find.widgetWithText(TextButton, '删除');
+      final start = tester.getCenter(startFinder);
+      final replace = tester.getCenter(replaceFinder);
+      final delete = tester.getCenter(deleteFinder);
+      final startSize = tester.getSize(startFinder);
 
-    // 主 CTA 在上；次级操作紧凑横排在下，不再各占一整行大按钮。
-    expect(start.dy, lessThan(replace.dy));
-    expect((replace.dy - delete.dy).abs(), lessThan(12));
-    expect(startSize.height, lessThanOrEqualTo(LumaLayout.buttonHeight + 4));
-    expect(startSize.width, greaterThan(200));
-    expect(find.byType(TextField), findsNothing);
-    expect(find.textContaining('可直接启动'), findsOneWidget);
-    await controller.disposeProxy();
-  });
+      // 主 CTA 在上；次级操作紧凑横排在下，不再各占一整行大按钮。
+      expect(start.dy, lessThan(replace.dy));
+      expect((replace.dy - delete.dy).abs(), lessThan(12));
+      expect(startSize.height, lessThanOrEqualTo(LumaLayout.buttonHeight + 4));
+      expect(startSize.width, greaterThan(200));
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('可直接启动'), findsOneWidget);
+      await controller.disposeProxy();
+    },
+  );
 
-  testWidgets('replace flow submits new link instead of restarting old profile', (
-    tester,
-  ) async {
-    final store = _MemoryProxyProfileStore();
-    final native = _WidgetNative();
-    final bridge = XrayBridge(rawInvoker: native.invoke);
-    final controller = VmessProxyController(
-      store: store,
-      parser: VmessProfileParser(bridge),
-      bridge: bridge,
-      route: ProxyRoute(),
-      portProbe: (_) async => true,
-    );
-    await controller.load();
-    await controller.importFromClipboard('vmess://old-node');
-    final oldId = controller.profile!.id;
-    await _pumpAction(tester, controller);
+  testWidgets(
+    'replace flow submits new link instead of restarting old profile',
+    (tester) async {
+      final store = _MemoryProxyProfileStore();
+      final native = _WidgetNative();
+      final bridge = XrayBridge(rawInvoker: native.invoke);
+      final controller = VmessProxyController(
+        store: store,
+        parser: VmessProfileParser(bridge),
+        bridge: bridge,
+        route: ProxyRoute(),
+        portProbe: (_) async => true,
+      );
+      await controller.load();
+      await controller.importFromClipboard('vmess://old-node');
+      final oldId = controller.profile!.id;
+      await _pumpAction(tester, controller);
 
-    await tester.tap(find.text('代理'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('更换节点'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('代理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('更换节点'));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'vmess://new-node');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'vmess://new-node');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
 
-    expect(find.text('代理已开'), findsOneWidget);
-    expect(controller.profile?.id, isNot(oldId));
-    expect(store.value?.shareLink, 'vmess://new-node');
-    expect(find.textContaining('new-node'), findsNothing);
-    await controller.disposeProxy();
-  });
+      expect(find.text('代理已开'), findsOneWidget);
+      expect(controller.profile?.id, isNot(oldId));
+      expect(store.value?.shareLink, 'vmess://new-node');
+      expect(find.textContaining('new-node'), findsNothing);
+      await controller.disposeProxy();
+    },
+  );
 
   testWidgets('stop failure status is not labeled as start failure', (
     tester,

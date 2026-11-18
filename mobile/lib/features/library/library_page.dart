@@ -20,6 +20,7 @@ import '../../shared/media/tv_media_grid.dart';
 import '../../shared/states/empty_state.dart';
 import '../../shared/states/error_state.dart';
 import '../../shared/states/skeleton.dart';
+import '../../shared/layout/preserve_covered_scroll.dart';
 import '../../shared/layout/scroll_to_top_app_bar_title.dart';
 import '../../shared/media/image_delete_dialog.dart';
 import '../shell/shell_entry_gate.dart';
@@ -60,7 +61,7 @@ class LibraryPage extends StatefulWidget {
   final String? fixedLibraryKind;
   final String? title;
 
-  /// 上一级列表已加载的条目，会在远程刷新完成前作为此页的稳定首帧内容。
+  /// 上一级列表已加载的条目，会在远程刷新完成前作为此页的稳定首帧数据。
   final List<MediaItem> initialItems;
 
   /// 单次远程分页条数；进入页面时会等路由动画结束后再请求第一页。
@@ -90,8 +91,11 @@ class _LibraryPageState extends State<LibraryPage>
     with AutomaticKeepAliveClientMixin<LibraryPage> {
   LibraryController? _controller;
   final _scroll = ScrollController();
+  List<ModalRoute<dynamic>> _routes = const [];
   bool _entrySettled = false;
   bool _loadMoreCheckScheduled = false;
+
+  bool get _isRouteCurrent => _routes.every((route) => route.isCurrent);
 
   /// 预览打开期间暂停网格自动补页，分页只由预览翻页驱动。
   bool _galleryPreviewActive = false;
@@ -141,12 +145,15 @@ class _LibraryPageState extends State<LibraryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _routes = dependOnAncestorRoutes(context);
     if (_controller != null) return;
     final dependencies = AppScope.of(context);
     final media = dependencies.media;
     final initialItems = widget.initialItems.isNotEmpty
         ? widget.initialItems
-        : dependencies.mediaBranchPrewarmer.photos;
+        : (widget.type == MediaType.image && widget.fixedLibraryKind == null
+              ? dependencies.mediaBranchPrewarmer.photos
+              : const <MediaItem>[]);
     final controller = LibraryController(
       fixedType: widget.type,
       fixedLibraryKind: widget.fixedLibraryKind,
@@ -157,6 +164,7 @@ class _LibraryPageState extends State<LibraryPage>
     _controller = controller;
     controller.addListener(_scheduleLoadMoreCheck);
     controller.addListener(_invalidateTvIds);
+    controller.addListener(_syncSelectionWithVisible);
     final entryGate = _waitForEntrySettle();
     unawaited(controller.ensureLoadedAfter(entryGate));
     unawaited(_restoreScrollCacheAfter(entryGate));
@@ -174,8 +182,22 @@ class _LibraryPageState extends State<LibraryPage>
     _controller
       ?..removeListener(_scheduleLoadMoreCheck)
       ..removeListener(_invalidateTvIds)
+      ..removeListener(_syncSelectionWithVisible)
       ..dispose();
     super.dispose();
+  }
+
+  /// 筛选或刷新使部分已选图片离开当前可见列表时，同步剔除不可见勾选，避免误删隐藏项。
+  void _syncSelectionWithVisible() {
+    if (!_selectMode || _deleting || _selectedIds.isEmpty) return;
+    final controller = _controller;
+    if (controller == null) return;
+    final visibleIds = {for (final item in controller.visibleItems()) item.id};
+    if (_selectedIds.any((id) => !visibleIds.contains(id))) {
+      setState(() {
+        _selectedIds.removeWhere((id) => !visibleIds.contains(id));
+      });
+    }
   }
 
   void _onScroll() => _maybeLoadMore();
@@ -194,7 +216,9 @@ class _LibraryPageState extends State<LibraryPage>
 
   void _maybeLoadMore() {
     final controller = _controller;
-    if (_galleryPreviewActive ||
+    // 上层详情或横屏播放器覆盖期间跳过自动补页，避免横屏压缩高度误触发翻页。
+    if (!_isRouteCurrent ||
+        _galleryPreviewActive ||
         controller == null ||
         !controller.hasMore ||
         controller.isLoadingMore ||
@@ -399,6 +423,20 @@ class _LibraryPageState extends State<LibraryPage>
                     hasScrollBody: false,
                     child: ErrorState(onRetry: controller.refresh),
                   )
+                else if (items.isEmpty && controller.hasExtraFilters)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: EmptyState(
+                      title: isVideo ? '没有匹配的视频' : '没有匹配的图片',
+                      message: '当前筛选条件下没有内容，可清除筛选后重新查看。',
+                      icon: Icons.filter_alt_off_outlined,
+                      action: OutlinedButton(
+                        onPressed: () =>
+                            controller.clearFilters(includeType: true),
+                        child: const Text('清除筛选条件'),
+                      ),
+                    ),
+                  )
                 else if (items.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -408,13 +446,19 @@ class _LibraryPageState extends State<LibraryPage>
                           : isVideo
                           ? '影音库还没有内容'
                           : '图片库还没有内容',
-                      message: '尝试清除筛选条件，或等待服务器扫描完成。',
-                      icon: Icons.filter_alt_off_outlined,
-                      action: OutlinedButton(
-                        onPressed: () =>
-                            controller.clearFilters(includeType: true),
-                        child: const Text('清除筛选条件'),
-                      ),
+                      message: !isVideo && widget.onUploadImages != null
+                          ? '可直接上传本地图片，或前往设置扫描图片媒体源。'
+                          : '在设置中添加对应媒体源并完成扫描后，内容会显示在这里。',
+                      icon: isVideo
+                          ? Icons.video_library_outlined
+                          : Icons.photo_library_outlined,
+                      action: !isVideo && widget.onUploadImages != null
+                          ? FilledButton.icon(
+                              onPressed: _openUpload,
+                              icon: const Icon(Icons.upload_rounded),
+                              label: const Text('上传图片'),
+                            )
+                          : null,
                     ),
                   )
                 else ...[
@@ -544,23 +588,26 @@ class _LibraryPageState extends State<LibraryPage>
                 onRefresh: controller.refresh,
                 child: scrollContent,
               );
-        final scrollHost = isTelevision
-            ? LayoutBuilder(
-                builder: (context, constraints) => TvFocusCollection(
-                  itemIds: _tvIds,
-                  axis: Axis.vertical,
-                  columns: const TvMediaGridGeometry().columnsFor(
-                    constraints.maxWidth.clamp(
-                          0,
-                          LumaTvLayout.contentMaxWidth,
-                        ) -
-                        2 * LumaLayout.pagePaddingH,
+        final scrollHost = PreserveCoveredScroll(
+          controller: _scroll,
+          child: isTelevision
+              ? LayoutBuilder(
+                  builder: (context, constraints) => TvFocusCollection(
+                    itemIds: _tvIds,
+                    axis: Axis.vertical,
+                    columns: const TvMediaGridGeometry().columnsFor(
+                      constraints.maxWidth.clamp(
+                            0,
+                            LumaTvLayout.contentMaxWidth,
+                          ) -
+                          2 * LumaLayout.pagePaddingH,
+                    ),
+                    revealIndex: _tvRevealSafe.revealIndex,
+                    child: body,
                   ),
-                  revealIndex: _tvRevealSafe.revealIndex,
-                  child: body,
-                ),
-              )
-            : body;
+                )
+              : body,
+        );
         if (isTelevision) {
           final tvPage = Scaffold(
             body: Column(
@@ -598,14 +645,17 @@ class _LibraryPageState extends State<LibraryPage>
               ],
             ),
           );
-          return widget.inShell || widget.embedded
+          if (widget.embedded) return tvPage;
+          final framedTvPage = widget.inShell
               ? tvPage
-              : _SelectionScope(
-                  active: _selectMode,
-                  busy: _deleting,
-                  onCancel: _cancelOrStopSelection,
-                  child: TvKeyBindings(child: TvContentFrame(child: tvPage)),
-                );
+              : TvKeyBindings(child: TvContentFrame(child: tvPage));
+          return _SelectionScope(
+            active: _selectMode,
+            busy: _deleting,
+            television: true,
+            onCancel: _cancelOrStopSelection,
+            child: framedTvPage,
+          );
         }
         if (widget.embedded) {
           return Column(
@@ -643,7 +693,7 @@ class _LibraryPageState extends State<LibraryPage>
 
   /// 进入或退出图片批量选择；删除进行中锁定退出，只能先停止批次。
   void _toggleSelectionMode() {
-    if (_deleting) return;
+    if (_deleting || widget.type != MediaType.image) return;
     setState(() {
       _selectMode = !_selectMode;
       _selectedIds.clear();
@@ -653,6 +703,7 @@ class _LibraryPageState extends State<LibraryPage>
 
   /// 普通态退出选择；删除中改为请求停止剩余批次（当前请求完成即止）。
   void _cancelOrStopSelection() {
+    if (!_selectMode) return;
     if (_deleting) {
       _requestDeleteStop();
       return;
@@ -855,47 +906,81 @@ class _LibraryPageState extends State<LibraryPage>
       ),
     ];
     if (!compact) return [...primary, ...secondary];
-    // 紧凑分支：收藏与排序合入一个溢出菜单，菜单项仍保留完整 48dp 行高。
+    // 紧凑分支：筛选/收藏与各排序项直接作为启用菜单项呈现，保证键盘与触控可达且文案匹配媒体类型。
     final favoritesOnly = _controller?.favoritesOnly ?? false;
+    final hasExtraFilters = _controller?.hasExtraFilters ?? false;
+    final currentSort = _controller?.sort ?? MediaSort.newest;
     return [
       ...primary,
       PopupMenuButton<String>(
         tooltip: '更多操作',
         icon: Badge(
-          isLabelVisible: favoritesOnly,
+          isLabelVisible: isImage ? favoritesOnly : hasExtraFilters,
           child: const Icon(Icons.more_vert_rounded),
         ),
         itemBuilder: (context) => [
-          PopupMenuItem(
-            value: 'favorite',
-            child: ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                favoritesOnly
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
+          if (isImage)
+            PopupMenuItem(
+              value: 'favorite',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  favoritesOnly
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                ),
+                title: Text(favoritesOnly ? '显示全部图片' : '仅显示收藏'),
               ),
-              title: Text(favoritesOnly ? '显示全部图片' : '仅显示收藏'),
+            )
+          else
+            PopupMenuItem(
+              value: 'filter',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Badge(
+                  isLabelVisible: hasExtraFilters,
+                  child: const Icon(Icons.tune_rounded),
+                ),
+                title: const Text('筛选'),
+              ),
             ),
-          ),
-          PopupMenuItem(
-            enabled: false,
-            child: LibrarySortButton(
-              value: _controller?.sort ?? MediaSort.newest,
-              onChanged: (sort) {
-                Navigator.of(context).pop();
-                _controller?.setSort(sort);
-              },
-              showDuration: widget.type == MediaType.video,
-            ),
-          ),
+          const PopupMenuDivider(),
+          for (final sort in MediaSort.values)
+            if (!isImage || sort != MediaSort.duration)
+              PopupMenuItem(
+                value: 'sort:${sort.name}',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.swap_vert_rounded),
+                  trailing: sort == currentSort
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  title: Text(LibrarySortButton.labelOf(sort)),
+                ),
+              ),
         ],
         onSelected: (value) {
           if (value == 'favorite') {
             _controller?.applyFilters(
               LibraryFilters(favoritesOnly: !favoritesOnly),
             );
+            return;
+          }
+          if (value == 'filter') {
+            unawaited(_openFilters());
+            return;
+          }
+          if (value.startsWith('sort:')) {
+            final name = value.substring(5);
+            for (final sort in MediaSort.values) {
+              if (sort.name == name) {
+                _controller?.setSort(sort);
+                break;
+              }
+            }
           }
         },
       ),
@@ -950,6 +1035,7 @@ class _SelectionScope extends StatelessWidget {
     required this.busy,
     required this.onCancel,
     required this.child,
+    this.television = false,
   });
 
   /// 是否处于选择态；false 时按键与返回都透传给下层。
@@ -957,6 +1043,9 @@ class _SelectionScope extends StatelessWidget {
 
   /// 是否正在执行批量删除；true 时 Back/Escape 只请求停止剩余批次。
   final bool busy;
+
+  /// 是否运行在 TV 端；非 TV 端系统返回仅走 [PopScope]，避免与 goBack 键重复触发。
+  final bool television;
 
   /// 非删除态的退出选择，或删除态的停止剩余批次；由调用方按 [busy] 判定。
   final VoidCallback onCancel;
@@ -966,7 +1055,10 @@ class _SelectionScope extends StatelessWidget {
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (!active) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.escape && key != LogicalKeyboardKey.goBack) {
+    final isBack =
+        key == LogicalKeyboardKey.escape ||
+        (television && key == LogicalKeyboardKey.goBack);
+    if (!isBack) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent) onCancel();
@@ -977,7 +1069,7 @@ class _SelectionScope extends StatelessWidget {
   Widget build(BuildContext context) => PopScope(
     canPop: !active,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) onCancel();
+      if (!didPop && active) onCancel();
     },
     child: FocusScope(onKeyEvent: _handleKey, child: child),
   );

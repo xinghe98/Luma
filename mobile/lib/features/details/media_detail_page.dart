@@ -106,7 +106,9 @@ class _MediaDetailPageState extends State<MediaDetailPage> {
                     controller: _scroll,
                   ),
                 ),
-                body: controller.isLoading
+                body: controller.media.isDeleted(widget.mediaId)
+                    ? const SizedBox.shrink()
+                    : controller.isLoading
                     ? const DetailPageSkeleton()
                     : controller.detailError != null
                     ? ErrorState(
@@ -196,7 +198,7 @@ class _MediaDetailPageState extends State<MediaDetailPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (controller.media.detailLoading)
+                            if (controller.isRefreshing)
                               const Padding(
                                 padding: EdgeInsets.only(
                                   bottom: LumaSpacing.sm,

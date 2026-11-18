@@ -65,28 +65,41 @@ class PlayerScene extends StatelessWidget {
         selection: selection,
       );
     }
+    void whenUnlocked(VoidCallback action) {
+      if (controller.locked) {
+        controller.showLockHint();
+        return;
+      }
+      action();
+    }
+
     final shortcuts = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.space): controller.togglePlay,
-      const SingleActivator(LogicalKeyboardKey.keyK): controller.togglePlay,
+      const SingleActivator(LogicalKeyboardKey.space): () =>
+          whenUnlocked(controller.togglePlay),
+      const SingleActivator(LogicalKeyboardKey.keyK): () =>
+          whenUnlocked(controller.togglePlay),
       const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-          controller.seekBy(-10),
+          whenUnlocked(() => controller.seekBy(-10)),
       const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-          controller.seekBy(10),
-      const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-          controller.setLocalVolume(controller.volume + 0.05),
-      const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-          controller.setLocalVolume(controller.volume - 0.05),
-      const SingleActivator(LogicalKeyboardKey.keyM): controller.toggleMute,
+          whenUnlocked(() => controller.seekBy(10)),
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => whenUnlocked(
+        () => controller.setLocalVolume(controller.volume + 0.05),
+      ),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => whenUnlocked(
+        () => controller.setLocalVolume(controller.volume - 0.05),
+      ),
+      const SingleActivator(LogicalKeyboardKey.keyM): () =>
+          whenUnlocked(controller.toggleMute),
     };
     // Escape 只在桌面/有 onEscape 的宿主注册，避免误触移动端的锁定拦截。
     if (onEscape != null || isDesktop) {
       shortcuts[const SingleActivator(LogicalKeyboardKey.escape)] =
-          onEscape ?? onBack;
+          onEscape ?? () => whenUnlocked(onBack);
     }
     final toggleFullScreen = onToggleFullScreen;
     if (toggleFullScreen != null) {
-      shortcuts[const SingleActivator(LogicalKeyboardKey.keyF)] =
-          toggleFullScreen;
+      shortcuts[const SingleActivator(LogicalKeyboardKey.keyF)] = () =>
+          whenUnlocked(toggleFullScreen);
     }
     return CallbackShortcuts(
       // 快捷键在手机与桌面同用：外接键盘的平板也可用；F 仅桌面有全屏回调。

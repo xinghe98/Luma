@@ -38,7 +38,8 @@ List<RouteBase> buildSettingsRoutes(
     parentNavigatorKey: rootNavigatorKey,
     name: AppRoute.accessManagement,
     path: '/settings/access',
-    redirect: (_, _) => _guardTvManagement(dependencies) ??
+    redirect: (_, _) =>
+        _guardTvManagement(dependencies) ??
         _guardAccessManagement(dependencies),
     builder: (_, _) {
       final sources = dependencies.sources;
@@ -58,7 +59,8 @@ List<RouteBase> buildSettingsRoutes(
     parentNavigatorKey: rootNavigatorKey,
     name: AppRoute.newMember,
     path: '/settings/access/new',
-    redirect: (_, _) => _guardTvManagement(dependencies) ??
+    redirect: (_, _) =>
+        _guardTvManagement(dependencies) ??
         _guardAccessManagement(dependencies),
     builder: (_, _) {
       final sources = dependencies.sources;
@@ -75,7 +77,8 @@ List<RouteBase> buildSettingsRoutes(
     parentNavigatorKey: rootNavigatorKey,
     name: AppRoute.memberDetail,
     path: '/settings/access/:userId',
-    redirect: (_, _) => _guardTvManagement(dependencies) ??
+    redirect: (_, _) =>
+        _guardTvManagement(dependencies) ??
         _guardAccessManagement(dependencies),
     builder: (_, state) => AccessUserRoutePage(
       access: dependencies.access,

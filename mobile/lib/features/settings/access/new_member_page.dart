@@ -158,8 +158,7 @@ class _NewMemberPageState extends State<NewMemberPage> {
           decoration: InputDecoration(
             labelText: '确认密码',
             prefixIcon: const Icon(Icons.lock_reset_outlined),
-            errorText:
-                _submitted && _password.text != _confirmation.text
+            errorText: _submitted && _password.text != _confirmation.text
                 ? '两次输入的密码不一致'
                 : null,
             suffixIcon: IconButton(
@@ -169,9 +168,8 @@ class _NewMemberPageState extends State<NewMemberPage> {
                     ? Icons.visibility_off_rounded
                     : Icons.visibility_rounded,
               ),
-              onPressed: () => setState(
-                () => _confirmationVisible = !_confirmationVisible,
-              ),
+              onPressed: () =>
+                  setState(() => _confirmationVisible = !_confirmationVisible),
             ),
           ),
         ),
@@ -281,7 +279,7 @@ class _NewMemberPageState extends State<NewMemberPage> {
       context.showLumaSnack('成员已创建');
       Navigator.of(context).pop(true);
     } on Object catch (error) {
-      if (mounted) context.showLumaSnack('成员创建失败：$error');
+      if (mounted) context.showLumaSnack('成员创建失败：${presentUserError(error)}');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

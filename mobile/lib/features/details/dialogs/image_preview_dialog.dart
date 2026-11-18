@@ -160,11 +160,12 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
   }
 
   /// 画廊通知：只有当前图片 ID 变化才重置缩放并重建图片子树，
-  /// 远端分页的加载/失败通知不打断当前浏览；会话被删空时直接关闭预览。
+  /// 远端分页的加载/失败通知不打断当前浏览；会话彻底删空且不再补页时关闭预览。
   void _onGalleryChanged() {
     if (!mounted) return;
     final item = _displayedItem;
     if (item == null) {
+      if (_gallery?.isLoadingMore ?? false) return;
       unawaited(_close());
       return;
     }
@@ -203,18 +204,27 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
   }
 
   void _onDoubleTap() {
+    final item = _displayedItem;
     final position = _doubleTapDetails?.localPosition;
-    if (position == null) return;
+    if (item == null || position == null) return;
     final current = _transform.value.getMaxScaleOnAxis();
     if (current > 1.05) {
       _transform.value = Matrix4.identity();
       return;
     }
+    final viewport = MediaQuery.sizeOf(context);
     final x = -position.dx * (_doubleTapScale - 1);
     final y = -position.dy * (_doubleTapScale - 1);
-    _transform.value = Matrix4.identity()
+    final next = Matrix4.identity()
       ..translateByDouble(x, y, 0, 1)
       ..scaleByDouble(_doubleTapScale, _doubleTapScale, 1, 1);
+    _transform.value = _clampTransform(next, viewport, item);
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || _closing || _deleting) return;
+    if (event.scrollDelta.dy == 0) return;
+    _zoomBy(event.scrollDelta.dy < 0 ? 1.15 : 1 / 1.15);
   }
 
   /// 围绕预览中心缩放，并约束图片边缘；缩回原尺寸时恢复居中。
@@ -408,7 +418,28 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
     unawaited(_close());
   }
 
-  /// TV 图片区按键：放大时方向键平移，未放大时左右切换、OK 先到导航条。
+  /// TV：优先聚焦画廊中当前可用的导航按钮，若均不可聚焦则退回底部工具栏首按钮。
+  bool _focusAvailableNavigation() {
+    final gallery = _gallery;
+    if (gallery == null || gallery.isLoadingMore) return false;
+    if (gallery.canNext && _nextFocus.canRequestFocus) {
+      _nextFocus.requestFocus();
+      return true;
+    }
+    if (gallery.canPrevious && _prevFocus.canRequestFocus) {
+      _prevFocus.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
+  void _focusControlsFromImage() {
+    if (!_focusAvailableNavigation()) {
+      _toolbarFocus.requestFocus();
+    }
+  }
+
+  /// TV 图片区按键：放大时方向键平移，未放大时左右切换、下键或 OK 进入导航与工具栏。
   KeyEventResult _onImageKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -442,16 +473,15 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
       case LogicalKeyboardKey.arrowUp:
         _panPreview(Offset(0, -step.dy));
       case LogicalKeyboardKey.arrowDown:
-        _panPreview(Offset(0, step.dy));
+        if (zoomed) {
+          _panPreview(Offset(0, step.dy));
+        } else if (event is KeyDownEvent) {
+          _focusControlsFromImage();
+        }
       case LogicalKeyboardKey.select:
       case LogicalKeyboardKey.enter:
       case LogicalKeyboardKey.numpadEnter:
-        // OK：画廊模式优先把焦点落到下一张按钮，再向下进入工具栏。
-        if (_gallery != null) {
-          _nextFocus.requestFocus();
-        } else {
-          _toolbarFocus.requestFocus();
-        }
+        _focusControlsFromImage();
       case LogicalKeyboardKey.escape:
       case LogicalKeyboardKey.goBack:
         _handleTvBack();
@@ -616,7 +646,9 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
               onKeyEvent: (node, event) {
                 if (event is KeyDownEvent &&
                     event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                  _imageFocus.requestFocus();
+                  if (!_focusAvailableNavigation()) {
+                    _imageFocus.requestFocus();
+                  }
                   return KeyEventResult.handled;
                 }
                 return KeyEventResult.ignored;
@@ -629,7 +661,15 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
     // 画廊导航条：独立底部区域，与顶部缩放工具互不挤压；
     // TV 上抬到底部工具栏之上，保持遥控器可达且不重叠。
     final gallery = _gallery;
-    final navigation = gallery == null
+    final navWidget = gallery == null
+        ? null
+        : ImagePreviewNavigationBar(
+            gallery: gallery,
+            television: isTv,
+            previousFocusNode: _prevFocus,
+            nextFocusNode: _nextFocus,
+          );
+    final navigation = navWidget == null
         ? null
         : Positioned(
             left: isTv ? size.width * 0.05 : 0,
@@ -639,12 +679,26 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
             // 键盘方向键由 _navigateGallery 的 _deleting 闸拦截。
             child: AbsorbPointer(
               absorbing: _deleting,
-              child: ImagePreviewNavigationBar(
-                gallery: gallery,
-                television: isTv,
-                previousFocusNode: _prevFocus,
-                nextFocusNode: _nextFocus,
-              ),
+              child: isTv
+                  ? Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: (node, event) {
+                        if (event is! KeyDownEvent) {
+                          return KeyEventResult.ignored;
+                        }
+                        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                          _imageFocus.requestFocus();
+                          return KeyEventResult.handled;
+                        }
+                        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+                          _toolbarFocus.requestFocus();
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: navWidget,
+                    )
+                  : navWidget,
             ),
           );
     final backdrop = ColoredBox(color: context.luma.playerInk);
@@ -658,8 +712,10 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
           : () {
               if (!_deleting) unawaited(_close());
             },
+      const SingleActivator(LogicalKeyboardKey.equal): () => _zoomBy(1.25),
       const SingleActivator(LogicalKeyboardKey.equal, shift: true): () =>
           _zoomBy(1.25),
+      const SingleActivator(LogicalKeyboardKey.add): () => _zoomBy(1.25),
       const SingleActivator(LogicalKeyboardKey.numpadAdd): () => _zoomBy(1.25),
       const SingleActivator(LogicalKeyboardKey.minus): () => _zoomBy(0.8),
       const SingleActivator(LogicalKeyboardKey.numpadSubtract): () =>
@@ -672,6 +728,17 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
             _navigateGallery(true),
       },
     };
+    final viewer = InteractiveViewer(
+      transformationController: _transform,
+      minScale: _minScale,
+      maxScale: _maxScale,
+      clipBehavior: Clip.none,
+      child: SizedBox(
+        width: size.width,
+        height: size.height,
+        child: Center(child: preview),
+      ),
+    );
     final content = CallbackShortcuts(
       bindings: bindings,
       child: Focus(
@@ -721,17 +788,7 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
                               onDoubleTapDown: (details) =>
                                   _doubleTapDetails = details,
                               onDoubleTap: _onDoubleTap,
-                              child: InteractiveViewer(
-                                transformationController: _transform,
-                                minScale: _minScale,
-                                maxScale: _maxScale,
-                                clipBehavior: Clip.none,
-                                child: SizedBox(
-                                  width: size.width,
-                                  height: size.height,
-                                  child: Center(child: preview),
-                                ),
-                              ),
+                              child: viewer,
                             ),
                           )
                         : Listener(
@@ -740,20 +797,13 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
                             onPointerMove: _onPointerMove,
                             onPointerUp: _onPointerUp,
                             onPointerCancel: _onPointerUp,
+                            onPointerSignal: _onPointerSignal,
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onDoubleTapDown: (details) =>
                                   _doubleTapDetails = details,
                               onDoubleTap: _onDoubleTap,
-                              child: Center(
-                                child: InteractiveViewer(
-                                  transformationController: _transform,
-                                  minScale: _minScale,
-                                  maxScale: _maxScale,
-                                  clipBehavior: Clip.none,
-                                  child: preview,
-                                ),
-                              ),
+                              child: viewer,
                             ),
                           ),
                   ),

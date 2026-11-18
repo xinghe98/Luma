@@ -10,11 +10,7 @@ const double _leadingInset = 56;
 
 /// 一组设置项的标题加卡片容器，相邻项之间自动插入分隔线。
 class SettingsGroup extends StatelessWidget {
-  const SettingsGroup({
-    super.key,
-    required this.title,
-    required this.children,
-  });
+  const SettingsGroup({super.key, required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
@@ -45,8 +41,7 @@ class SettingsGroup extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var i = 0; i < children.length; i++) ...[
-                if (i > 0)
-                  const Divider(height: 1, indent: _leadingInset),
+                if (i > 0) const Divider(height: 1, indent: _leadingInset),
                 children[i],
               ],
             ],

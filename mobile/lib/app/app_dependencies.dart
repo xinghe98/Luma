@@ -122,7 +122,12 @@ class AppDependencies {
         if (deviceProfile.isTelevision) return;
         final server = session.server;
         if (server != null && server.can('scans.manage')) {
-          await settings.restoreScan();
+          await settings.restoreScan(
+            onComplete: () {
+              catalog.invalidateAll();
+              unawaited(media.refresh());
+            },
+          );
         }
       },
     );

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../app/controllers/media_controller.dart';
+import '../../core/extensions.dart';
 import '../../data/models/media_item.dart';
 import '../../data/models/media_types.dart';
 
@@ -26,23 +27,35 @@ class DetailsController extends ChangeNotifier {
   final bool showCachedBeforeInitialLoad;
   bool _disposed = false;
   bool _initialLoadFinished = false;
+  bool _loading = false;
+  String? _detailError;
+  int _loadGeneration = 0;
 
   MediaItem? get item => !_initialLoadFinished && !showCachedBeforeInitialLoad
       ? null
       : media.findById(mediaId);
-  String? get detailError => media.detailError;
-  bool get isLoading =>
-      item == null && (!_initialLoadFinished || media.detailLoading);
-  bool get isMissing =>
-      item == null && _initialLoadFinished && !media.detailLoading;
+  String? get detailError => _detailError;
+  bool get isRefreshing => _loading;
+  bool get isLoading => item == null && (!_initialLoadFinished || _loading);
+  bool get isMissing => item == null && _initialLoadFinished && !_loading;
 
-  /// 重新读取详情；失败信息由媒体控制器保留，已有条目不会被清除。
+  /// 独立读取当前媒体详情；失败信息只作用于当前详情页，已有条目不会被清除。
   Future<void> reload() async {
     if (_disposed) return;
+    final generation = ++_loadGeneration;
+    _detailError = null;
+    _loading = true;
+    notifyListeners();
     try {
-      await media.loadDetail(mediaId);
+      await media.fetchDetail(mediaId);
+      if (_disposed || generation != _loadGeneration) return;
+      _detailError = null;
+    } on Object catch (error) {
+      if (_disposed || generation != _loadGeneration) return;
+      _detailError = presentUserError(error, fallback: '媒体详情加载失败，请稍后重试');
     } finally {
-      if (!_disposed) {
+      if (!_disposed && generation == _loadGeneration) {
+        _loading = false;
         _initialLoadFinished = true;
         notifyListeners();
       }

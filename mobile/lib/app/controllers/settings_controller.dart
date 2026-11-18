@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/extensions.dart';
 import '../../data/models/api_scan.dart';
 import '../../data/repositories/scan_repository.dart';
 import '../../data/storage/theme_preference_store.dart';
@@ -141,7 +142,8 @@ class SettingsController extends ChangeNotifier {
     unawaited(_startApiScan(onComplete));
   }
 
-  Future<void> restoreScan() async {
+  /// 恢复连接时尚在运行的后台扫描轮询，并在完成时触发 [onComplete] 刷新媒体与作品缓存。
+  Future<void> restoreScan({VoidCallback? onComplete}) async {
     final repository = _scanRepository;
     if (repository == null || isScanning) return;
     final generation = ++_scanGeneration;
@@ -167,14 +169,14 @@ class SettingsController extends ChangeNotifier {
           .toList(growable: false);
       await _pollJobs(
         active.map((job) => job.id).toList(),
-        null,
+        onComplete,
         generation,
         retained,
       );
     } on Object catch (error) {
       if (generation != _scanGeneration) return;
       _scanProgress = null;
-      _scanError = error.toString();
+      _scanError = presentUserError(error, fallback: '读取扫描状态失败');
       notifyListeners();
     }
   }
@@ -188,7 +190,12 @@ class SettingsController extends ChangeNotifier {
     try {
       final jobs = await _scanRepository!.startAll();
       if (generation != _scanGeneration) return;
-      if (jobs.isEmpty) throw StateError('没有可扫描的媒体源');
+      if (jobs.isEmpty) {
+        _scanProgress = null;
+        _scanError = '没有可扫描的媒体源';
+        notifyListeners();
+        return;
+      }
       _scanJobs = jobs;
       await _pollJobs(
         jobs.map((job) => job.id).toList(),
@@ -198,7 +205,7 @@ class SettingsController extends ChangeNotifier {
     } on Object catch (error) {
       if (generation != _scanGeneration) return;
       _scanProgress = null;
-      _scanError = error.toString();
+      _scanError = presentUserError(error, fallback: '扫描启动失败');
       notifyListeners();
     }
   }
@@ -209,11 +216,24 @@ class SettingsController extends ChangeNotifier {
     int? generation,
     List<ScanJob> retainedJobs = const [],
   ]) async {
+    const maxTransientFailures = 2;
     final activeGeneration = generation ?? ++_scanGeneration;
+    var consecutiveFailures = 0;
     while (true) {
       await Future<void>.delayed(scanPollInterval);
       if (activeGeneration != _scanGeneration) return;
-      final jobs = await Future.wait(ids.map(_scanRepository!.get));
+      List<ScanJob> jobs;
+      try {
+        jobs = await Future.wait(ids.map(_scanRepository!.get));
+        consecutiveFailures = 0;
+      } on Object {
+        if (activeGeneration != _scanGeneration) return;
+        consecutiveFailures++;
+        if (consecutiveFailures <= maxTransientFailures) {
+          continue;
+        }
+        rethrow;
+      }
       if (activeGeneration != _scanGeneration) return;
       _scanJobs = [...retainedJobs, ...jobs];
       _scanDiscoveredCount = jobs.fold(

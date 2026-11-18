@@ -18,7 +18,11 @@ void main() {
     final media = MediaController(repository);
     final library = LibraryController(media: media, fixedType: MediaType.image);
     final search = feature.SearchController(media);
-    addTearDown(() { search.dispose(); library.dispose(); media.dispose(); });
+    addTearDown(() {
+      search.dispose();
+      library.dispose();
+      media.dispose();
+    });
     await media.load();
     await library.ensureLoaded();
     search.setType(MediaType.image);
@@ -42,7 +46,10 @@ void main() {
     final repository = _DeletionRepository();
     final media = MediaController(repository);
     final library = LibraryController(media: media);
-    addTearDown(() { library.dispose(); media.dispose(); });
+    addTearDown(() {
+      library.dispose();
+      media.dispose();
+    });
     await media.load();
     await library.ensureLoaded();
     final snapshot = List<MediaItem>.of(repository.items);
@@ -55,13 +62,18 @@ void main() {
     final detail = media.loadDetail(deleted.id);
     await media.deleteImage(deleted.id);
     repository.refreshGate!.complete(snapshot);
-    repository.pageGate!.complete(MediaListPage(items: snapshot, nextCursor: 'next'));
+    repository.pageGate!.complete(
+      MediaListPage(items: snapshot, nextCursor: 'next'),
+    );
     repository.detailGate!.complete(deleted);
     await Future.wait([refresh, page, detail]);
 
     expect(media.findById(deleted.id), isNull);
     expect(media.items.map((item) => item.id), isNot(contains(deleted.id)));
-    expect(library.visibleItems().map((item) => item.id), isNot(contains(deleted.id)));
+    expect(
+      library.visibleItems().map((item) => item.id),
+      isNot(contains(deleted.id)),
+    );
     expect(library.hasMore, isTrue);
   });
 
@@ -121,7 +133,9 @@ void main() {
 
 class _DeletionRepository extends MockMediaRepository {
   List<MediaItem> items = buildMediaFixtures()
-      .where((item) => item.type == MediaType.image).take(3).toList();
+      .where((item) => item.type == MediaType.image)
+      .take(3)
+      .toList();
   final deleteCalls = <String>[];
   bool failDelete = false;
   Completer<void>? deleteGate;
@@ -138,10 +152,15 @@ class _DeletionRepository extends MockMediaRepository {
   @override
   Future<int> countMedia({MediaType? type}) async => items.length;
   @override
-  Future<MediaItem> loadDetail(String id) => detailGate?.future ??
+  Future<MediaItem> loadDetail(String id) =>
+      detailGate?.future ??
       Future.value(items.firstWhere((item) => item.id == id));
   @override
-  Future<MediaListPage> searchPage(MediaFilter filter, {String? cursor, int? limit}) async {
+  Future<MediaListPage> searchPage(
+    MediaFilter filter, {
+    String? cursor,
+    int? limit,
+  }) async {
     final pending = pageGate;
     if (pending != null) return pending.future;
     return MediaListPage(items: List.of(items), nextCursor: null);

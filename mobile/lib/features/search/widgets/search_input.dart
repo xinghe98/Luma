@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
@@ -29,13 +31,20 @@ class SearchInput extends StatelessWidget {
   /// 使用遥控输入尺寸和 IME 搜索键，清空入口由 TV 页面承接。
   final bool remoteLayout;
 
-  /// 构建固定高度且文字显式垂直居中的单行搜索框。
+  /// 构建文字显式垂直居中的单行搜索框，并在无障碍大字号下随字高自然增高。
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final searchTheme = SearchBarTheme.of(context);
     final states = <WidgetState>{};
+    final effectiveStyle =
+        searchTheme.textStyle?.resolve(states) ?? theme.textTheme.bodyLarge;
+    final baseHeight = remoteLayout ? 64.0 : LumaLayout.inputHeight;
+    final scaledTextHeight = MediaQuery.textScalerOf(
+      context,
+    ).scale((effectiveStyle?.fontSize ?? 16) * (effectiveStyle?.height ?? 1.4));
+    final frameHeight = math.max(baseHeight, scaledTextHeight + LumaSpacing.md);
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(LumaRadii.large),
       borderSide: BorderSide.none,
@@ -47,14 +56,13 @@ class SearchInput extends StatelessWidget {
 
     return SizedBox(
       key: const ValueKey('search-input-frame'),
-      height: remoteLayout ? 64 : LumaLayout.inputHeight,
+      height: frameHeight,
       child: TextField(
         controller: textController,
         focusNode: focusNode,
         autofocus: autofocus,
         textAlignVertical: TextAlignVertical.center,
-        style:
-            searchTheme.textStyle?.resolve(states) ?? theme.textTheme.bodyLarge,
+        style: effectiveStyle,
         decoration: InputDecoration(
           hintText: '搜索标题、标签或格式',
           hintStyle:

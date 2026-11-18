@@ -145,9 +145,7 @@ class _SearchPageState extends State<SearchPage>
   void _onControllerChanged() {
     final controller = _controller;
     if (controller == null) return;
-    if (AppScope.of(context).deviceProfile.isTelevision) {
-      _scheduleLoadMoreCheck();
-    }
+    _scheduleLoadMoreCheck();
     final pending = _pendingResultFocus;
     if (pending == null) return;
     final criteria = (controller.query, controller.type, controller.tagId);

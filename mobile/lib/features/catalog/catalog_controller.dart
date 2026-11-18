@@ -84,7 +84,11 @@ final class CatalogController extends ChangeNotifier {
     }
     if (!_disposed) {
       notifyListeners();
-      if (_store?.isKindInvalidated(_kind) ?? false) unawaited(load());
+      // 仅在加载成功后检查请求期间新产生的失效标记，避免接口故障时死循环重试。
+      if (_state == CatalogLoadState.ready &&
+          (_store?.isKindInvalidated(_kind) ?? false)) {
+        unawaited(load());
+      }
     }
   }
 

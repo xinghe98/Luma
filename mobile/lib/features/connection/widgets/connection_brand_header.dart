@@ -22,10 +22,7 @@ class ConnectionBrandHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const BrandMark(
-            variant: BrandMarkVariant.horizontal,
-            height: 56,
-          ),
+          const BrandMark(variant: BrandMarkVariant.horizontal, height: 56),
           const SizedBox(height: LumaSpacing.xl),
           Text(
             '连接你的轻影服务器',

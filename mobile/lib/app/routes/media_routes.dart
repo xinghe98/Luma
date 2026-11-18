@@ -195,15 +195,61 @@ CustomTransitionPage<void> _collectionPage(
   Widget child,
 ) {
   final duration = LumaMotion.forContext(context, LumaMotion.normal);
+  final guarded = AppScope.of(context).deviceProfile.isTelevision
+      ? _TvCollectionFocusEntry(child: child)
+      : _CollectionUpperTransitionGuard(child: child);
   return CustomTransitionPage<void>(
     key: key,
     transitionDuration: duration,
     reverseTransitionDuration: duration,
     transitionsBuilder: _collectionReveal,
-    child: AppScope.of(context).deviceProfile.isTelevision
-        ? _TvCollectionFocusEntry(child: child)
-        : child,
+    child: guarded,
   );
+}
+
+/// 上层详情或播放器退场动画尚未结束时抑制集合页出栈，防止连续边缘滑手势穿透回影视库总览。
+class _CollectionUpperTransitionGuard extends StatefulWidget {
+  const _CollectionUpperTransitionGuard({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_CollectionUpperTransitionGuard> createState() =>
+      _CollectionUpperTransitionGuardState();
+}
+
+class _CollectionUpperTransitionGuardState
+    extends State<_CollectionUpperTransitionGuard> {
+  Animation<double>? _secondaryAnimation;
+  bool _upperTransitionActive = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.secondaryAnimation;
+    if (identical(_secondaryAnimation, next)) return;
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
+    _secondaryAnimation = next;
+    _upperTransitionActive = (_secondaryAnimation?.value ?? 0) > 0;
+    _secondaryAnimation?.addListener(_onSecondaryChanged);
+  }
+
+  @override
+  void dispose() {
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
+    super.dispose();
+  }
+
+  void _onSecondaryChanged() {
+    final active = (_secondaryAnimation?.value ?? 0) > 0;
+    if (active != _upperTransitionActive && mounted) {
+      setState(() => _upperTransitionActive = active);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PopScope<void>(canPop: !_upperTransitionActive, child: widget.child);
 }
 
 /// 根层集合页持有独立焦点历史；首入场与控件卸载后的空焦点只在当前路由恢复。
@@ -221,11 +267,31 @@ class _TvCollectionFocusEntry extends StatefulWidget {
 class _TvCollectionFocusEntryState extends State<_TvCollectionFocusEntry> {
   final _scope = FocusScopeNode(debugLabel: 'tv-collection');
   bool _focusScheduled = false;
+  Animation<double>? _secondaryAnimation;
+  bool _upperTransitionActive = false;
 
   @override
   void initState() {
     super.initState();
     _scope.addListener(_restoreUnclaimedFocus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.secondaryAnimation;
+    if (identical(_secondaryAnimation, next)) return;
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
+    _secondaryAnimation = next;
+    _upperTransitionActive = (_secondaryAnimation?.value ?? 0) > 0;
+    _secondaryAnimation?.addListener(_onSecondaryChanged);
+  }
+
+  void _onSecondaryChanged() {
+    final active = (_secondaryAnimation?.value ?? 0) > 0;
+    if (active != _upperTransitionActive && mounted) {
+      setState(() => _upperTransitionActive = active);
+    }
   }
 
   void _restoreUnclaimedFocus() {
@@ -257,7 +323,7 @@ class _TvCollectionFocusEntryState extends State<_TvCollectionFocusEntry> {
         event.logicalKey != LogicalKeyboardKey.goBack) {
       return KeyEventResult.ignored;
     }
-    if (ModalRoute.of(context)?.isCurrent != true) {
+    if (_upperTransitionActive || ModalRoute.of(context)?.isCurrent != true) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent) {
@@ -272,6 +338,7 @@ class _TvCollectionFocusEntryState extends State<_TvCollectionFocusEntry> {
 
   @override
   void dispose() {
+    _secondaryAnimation?.removeListener(_onSecondaryChanged);
     _scope
       ..removeListener(_restoreUnclaimedFocus)
       ..dispose();
@@ -279,18 +346,23 @@ class _TvCollectionFocusEntryState extends State<_TvCollectionFocusEntry> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope<void>(
-    canPop: context.canPop(),
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) context.goToDestination(AppDestination.videos);
-    },
-    child: FocusScope(
-      node: _scope,
-      autofocus: true,
-      onKeyEvent: _handleKey,
-      child: widget.child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final blockedByUpper = _upperTransitionActive;
+    return PopScope<void>(
+      canPop: context.canPop() && !blockedByUpper,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !blockedByUpper) {
+          context.goToDestination(AppDestination.videos);
+        }
+      },
+      child: FocusScope(
+        node: _scope,
+        autofocus: true,
+        onKeyEvent: _handleKey,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 Widget _collectionReveal(
@@ -330,7 +402,6 @@ Widget _detailFade(
   child: child,
 );
 
-
 /// 按当前认证身份创建一次上传会话，具体加载与释放交给上传页。
 class _ImageUploadRoutePage extends StatefulWidget {
   const _ImageUploadRoutePage({required this.dependencies});
@@ -350,7 +421,6 @@ class _ImageUploadRoutePageState extends State<_ImageUploadRoutePage> {
     _controller = widget.dependencies.createImageUploadController();
   }
 
-
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
@@ -366,7 +436,10 @@ class _ImageUploadRoutePageState extends State<_ImageUploadRoutePage> {
               title: '上传暂不可用',
               message: '请确认已登录并重新进入本页。',
               icon: Icons.cloud_off_outlined,
-              action: OutlinedButton(onPressed: onBack, child: const Text('返回')),
+              action: OutlinedButton(
+                onPressed: onBack,
+                child: const Text('返回'),
+              ),
             ),
           ),
         ),

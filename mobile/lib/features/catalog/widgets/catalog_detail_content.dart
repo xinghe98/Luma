@@ -147,98 +147,81 @@ class _CatalogDetailContentState extends State<CatalogDetailContent> {
           LumaSpacing.sm;
     }
     final scrollBody = CustomScrollView(
-        controller: _scroll,
-        cacheExtent: LumaLayout.scrollCacheExtent,
-        slivers: [
-          SliverToBoxAdapter(
-            child: CatalogDetailHero(
-              item: widget.item,
-              heroTag: widget.heroTag,
-              loadBackdrop: widget.loadDetailArtwork,
-              favorite: widget.favorite,
-              savingFavorite: widget.savingFavorite,
-              onPlay: widget.onPlay,
-              onPlayFromStart: widget.onPlayFromStart,
-              onToggleFavorite: widget.onToggleFavorite,
-              television: isTelevision,
-            ),
+      controller: _scroll,
+      cacheExtent: LumaLayout.scrollCacheExtent,
+      slivers: [
+        SliverToBoxAdapter(
+          child: CatalogDetailHero(
+            item: widget.item,
+            heroTag: widget.heroTag,
+            loadBackdrop: widget.loadDetailArtwork,
+            favorite: widget.favorite,
+            savingFavorite: widget.savingFavorite,
+            onPlay: widget.onPlay,
+            onPlayFromStart: widget.onPlayFromStart,
+            onToggleFavorite: widget.onToggleFavorite,
+            television: isTelevision,
           ),
-          SliverToBoxAdapter(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: isTelevision
-                      ? LumaTvLayout.contentMaxWidth
-                      : LumaLayout.detailMaxWidth,
+        ),
+        SliverToBoxAdapter(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: isTelevision
+                    ? LumaTvLayout.contentMaxWidth
+                    : LumaLayout.detailMaxWidth,
+              ),
+              child: Padding(
+                padding: LumaLayout.pagePadding(
+                  top: 0,
+                  bottom: widget.item.kind == CatalogKind.series
+                      ? 0
+                      : LumaLayout.pagePaddingBottom,
                 ),
-                child: Padding(
-                  padding: LumaLayout.pagePadding(
-                    top: 0,
-                    bottom: widget.item.kind == CatalogKind.series
-                        ? 0
-                        : LumaLayout.pagePaddingBottom,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.item.overview.isNotEmpty) ...[
-                        // TV：简介与演职员长区域可聚焦滚动；到边界移出焦点。
-                        _longContent(
-                          context,
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const CatalogSectionHeading(title: '简介'),
-                              const SizedBox(height: LumaSpacing.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (widget.item.overview.isNotEmpty) ...[
+                      // TV：简介与演职员长区域可聚焦滚动；到边界移出焦点。
+                      _longContent(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const CatalogSectionHeading(title: '简介'),
+                            const SizedBox(height: LumaSpacing.sm),
+                            Text(
+                              widget.item.overview,
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurface,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0.1,
+                                  ),
+                            ),
+                            if (widget.item.countries.isNotEmpty ||
+                                widget.item.certification.isNotEmpty) ...[
+                              const SizedBox(height: LumaSpacing.md),
                               Text(
-                                widget.item.overview,
-                                style: Theme.of(context).textTheme.bodyLarge
+                                [
+                                  ...widget.item.countries.map(
+                                    (country) => country.name,
+                                  ),
+                                  if (widget.item.certification.isNotEmpty)
+                                    widget.item.certification,
+                                ].join(' · '),
+                                style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
                                       color: Theme.of(
                                         context,
-                                      ).colorScheme.onSurface,
-                                      fontWeight: FontWeight.w500,
-                                      letterSpacing: 0.1,
+                                      ).colorScheme.onSurfaceVariant,
                                     ),
                               ),
-                              if (widget.item.countries.isNotEmpty ||
-                                  widget.item.certification.isNotEmpty) ...[
-                                const SizedBox(height: LumaSpacing.md),
-                                Text(
-                                  [
-                                    ...widget.item.countries.map(
-                                      (country) => country.name,
-                                    ),
-                                    if (widget.item.certification.isNotEmpty)
-                                      widget.item.certification,
-                                  ].join(' · '),
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
-                                ),
-                              ],
-                              const SizedBox(height: LumaSpacing.xl),
-                              if (widget.item.credits.isNotEmpty) ...[
-                                const CatalogSectionHeading(title: '演职员'),
-                                const SizedBox(height: LumaSpacing.md),
-                                CatalogCreditStrip(
-                                  credits: widget.item.credits,
-                                  television: isTelevision,
-                                ),
-                              ],
                             ],
-                          ),
-                        ),
-                        const SizedBox(height: LumaSpacing.xl),
-                      ] else if (widget.item.credits.isNotEmpty) ...[
-                        _longContent(
-                          context,
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
+                            const SizedBox(height: LumaSpacing.xl),
+                            if (widget.item.credits.isNotEmpty) ...[
                               const CatalogSectionHeading(title: '演职员'),
                               const SizedBox(height: LumaSpacing.md),
                               CatalogCreditStrip(
@@ -246,165 +229,175 @@ class _CatalogDetailContentState extends State<CatalogDetailContent> {
                                 television: isTelevision,
                               ),
                             ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: LumaSpacing.xl),
-                      ],
-                      if (widget.item.kind == CatalogKind.movie &&
-                          widget.item.versions.isNotEmpty) ...[
-                        CatalogSectionHeading(
-                          title: '本库其他版本',
-                          trailing: '${widget.item.versions.length} 个可播放版本',
+                      ),
+                      const SizedBox(height: LumaSpacing.xl),
+                    ] else if (widget.item.credits.isNotEmpty) ...[
+                      _longContent(
+                        context,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const CatalogSectionHeading(title: '演职员'),
+                            const SizedBox(height: LumaSpacing.md),
+                            CatalogCreditStrip(
+                              credits: widget.item.credits,
+                              television: isTelevision,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: LumaSpacing.sm),
-                        ...widget.item.versions.map(
-                          (version) => CatalogVersionTile(
-                            key: isTelevision
-                                ? _versionKeys.putIfAbsent(
-                                    version.mediaId,
-                                    () => GlobalKey(),
-                                  )
-                                : ValueKey(version.mediaId),
-                            version: version,
-                            onPlay: () => widget.onPlay(version.mediaId),
-                            focusId: isTelevision ? version.mediaId : null,
-                            focusBorderWidth: isTelevision ? 3 : 2,
-                          ),
-                        ),
-                        const SizedBox(height: LumaSpacing.lg),
-                      ],
-                      if (widget.item.kind == CatalogKind.series) ...[
-                        CatalogSectionHeading(
-                          title: '选集',
-                          trailing: '${widget.item.episodeCount} 集',
-                        ),
-                        const SizedBox(height: LumaSpacing.md),
-                      ],
-                      if (widget.item.kind != CatalogKind.series &&
-                          widget.item.metadataStatus.isNotEmpty &&
-                          widget.item.metadataStatus != 'ready') ...[
-                        const SizedBox(height: LumaSpacing.md),
-                        CatalogMetadataStatus(
-                          status: widget.item.metadataStatus,
-                        ),
-                      ],
+                      ),
+                      const SizedBox(height: LumaSpacing.xl),
                     ],
+                    if (widget.item.kind == CatalogKind.movie &&
+                        widget.item.versions.isNotEmpty) ...[
+                      CatalogSectionHeading(
+                        title: '本库其他版本',
+                        trailing: '${widget.item.versions.length} 个可播放版本',
+                      ),
+                      const SizedBox(height: LumaSpacing.sm),
+                      ...widget.item.versions.map(
+                        (version) => CatalogVersionTile(
+                          key: isTelevision
+                              ? _versionKeys.putIfAbsent(
+                                  version.mediaId,
+                                  () => GlobalKey(),
+                                )
+                              : ValueKey(version.mediaId),
+                          version: version,
+                          onPlay: () => widget.onPlay(version.mediaId),
+                          focusId: isTelevision ? version.mediaId : null,
+                          focusBorderWidth: isTelevision ? 3 : 2,
+                        ),
+                      ),
+                      const SizedBox(height: LumaSpacing.lg),
+                    ],
+                    if (widget.item.kind == CatalogKind.series) ...[
+                      CatalogSectionHeading(
+                        title: '选集',
+                        trailing: '${widget.item.episodeCount} 集',
+                      ),
+                      const SizedBox(height: LumaSpacing.md),
+                    ],
+                    if (widget.item.kind != CatalogKind.series &&
+                        widget.item.metadataStatus.isNotEmpty &&
+                        widget.item.metadataStatus != 'ready') ...[
+                      const SizedBox(height: LumaSpacing.md),
+                      CatalogMetadataStatus(status: widget.item.metadataStatus),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (episodeRows.isNotEmpty)
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = isTelevision
+                  ? LumaTvLayout.contentMaxWidth
+                  : LumaLayout.detailMaxWidth;
+              final outside =
+                  ((constraints.crossAxisExtent - maxWidth).clamp(
+                    0,
+                    double.infinity,
+                  )) /
+                  2;
+              return SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  outside + LumaLayout.pagePaddingH,
+                  0,
+                  outside + LumaLayout.pagePaddingH,
+                  widget.item.metadataStatus.isEmpty ||
+                          widget.item.metadataStatus == 'ready'
+                      ? LumaLayout.pagePaddingBottom
+                      : 0,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: episodeRows.length,
+                  itemBuilder: (context, index) => switch (episodeRows[index]) {
+                    _SeasonHeadingRow(:final label) =>
+                      isTelevision
+                          ? SizedBox(
+                              height: _tvSeasonRowExtent,
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: LumaSpacing.lg,
+                                    bottom: LumaSpacing.sm,
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.only(
+                                top: LumaSpacing.lg,
+                                bottom: LumaSpacing.sm,
+                              ),
+                              child: Text(
+                                label,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                    _EpisodeItemRow(:final episode) =>
+                      isTelevision
+                          ? SizedBox(
+                              height: _tvEpisodeRowExtent,
+                              child: CatalogEpisodeTile(
+                                key: ValueKey(episode.id),
+                                episode: episode,
+                                onTap: () => widget.onPlay(episode.mediaId),
+                                focusId: episode.id,
+                                focusBorderWidth: LumaTvLayout.focusStroke,
+                                onFocusChange: (focused) {
+                                  if (focused) {
+                                    final logical = _tvIds.indexOf(episode.id);
+                                    if (logical >= 0) {
+                                      _tvRevealSafe.track(logical);
+                                    }
+                                  }
+                                },
+                              ),
+                            )
+                          : CatalogEpisodeTile(
+                              key: ValueKey(episode.id),
+                              episode: episode,
+                              onTap: () => widget.onPlay(episode.mediaId),
+                            ),
+                  },
+                ),
+              );
+            },
+          ),
+        if (widget.item.kind == CatalogKind.series &&
+            widget.item.metadataStatus.isNotEmpty &&
+            widget.item.metadataStatus != 'ready')
+          SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: LumaLayout.detailMaxWidth,
+                ),
+                child: Padding(
+                  padding: LumaLayout.pagePadding(top: LumaSpacing.md),
+                  child: CatalogMetadataStatus(
+                    status: widget.item.metadataStatus,
                   ),
                 ),
               ),
             ),
           ),
-          if (episodeRows.isNotEmpty)
-            SliverLayoutBuilder(
-              builder: (context, constraints) {
-                final maxWidth = isTelevision
-                    ? LumaTvLayout.contentMaxWidth
-                    : LumaLayout.detailMaxWidth;
-                final outside =
-                    ((constraints.crossAxisExtent - maxWidth).clamp(
-                      0,
-                      double.infinity,
-                    )) /
-                    2;
-                return SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    outside + LumaLayout.pagePaddingH,
-                    0,
-                    outside + LumaLayout.pagePaddingH,
-                    widget.item.metadataStatus.isEmpty ||
-                            widget.item.metadataStatus == 'ready'
-                        ? LumaLayout.pagePaddingBottom
-                        : 0,
-                  ),
-                  sliver: SliverList.builder(
-                    itemCount: episodeRows.length,
-                    itemBuilder: (context, index) =>
-                        switch (episodeRows[index]) {
-                          _SeasonHeadingRow(:final label) =>
-                            isTelevision
-                                ? SizedBox(
-                                    height: _tvSeasonRowExtent,
-                                    child: Align(
-                                      alignment: Alignment.topLeft,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: LumaSpacing.lg,
-                                          bottom: LumaSpacing.sm,
-                                        ),
-                                        child: Text(
-                                          label,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                : Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: LumaSpacing.lg,
-                                      bottom: LumaSpacing.sm,
-                                    ),
-                                    child: Text(
-                                      label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                          _EpisodeItemRow(:final episode) =>
-                            isTelevision
-                                ? SizedBox(
-                                    height: _tvEpisodeRowExtent,
-                                    child: CatalogEpisodeTile(
-                                      key: ValueKey(episode.id),
-                                      episode: episode,
-                                      onTap: () =>
-                                          widget.onPlay(episode.mediaId),
-                                      focusId: episode.id,
-                                      focusBorderWidth:
-                                          LumaTvLayout.focusStroke,
-                                      onFocusChange: (focused) {
-                                        if (focused) {
-                                          final logical = _tvIds.indexOf(
-                                            episode.id,
-                                          );
-                                          if (logical >= 0) {
-                                            _tvRevealSafe.track(logical);
-                                          }
-                                        }
-                                      },
-                                    ),
-                                  )
-                                : CatalogEpisodeTile(
-                                    key: ValueKey(episode.id),
-                                    episode: episode,
-                                    onTap: () => widget.onPlay(episode.mediaId),
-                                  ),
-                        },
-                  ),
-                );
-              },
-            ),
-          if (widget.item.kind == CatalogKind.series &&
-              widget.item.metadataStatus.isNotEmpty &&
-              widget.item.metadataStatus != 'ready')
-            SliverToBoxAdapter(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: LumaLayout.detailMaxWidth,
-                  ),
-                  child: Padding(
-                    padding: LumaLayout.pagePadding(top: LumaSpacing.md),
-                    child: CatalogMetadataStatus(
-                      status: widget.item.metadataStatus,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+      ],
     );
     if (!isTelevision) return scrollBody;
     // TV 外层集合管理版本/选集的方向移动与离屏滚动交接；纵向单列。

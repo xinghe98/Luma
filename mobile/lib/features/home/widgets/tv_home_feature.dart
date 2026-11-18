@@ -139,11 +139,10 @@ class TvHomeFeature extends StatelessWidget {
         }
         final viewportHeight = MediaQuery.sizeOf(context).height;
         final heroHeight = (viewportHeight * 0.48).clamp(252.0, 320.0);
-        return SizedBox(
+        return ConstrainedBox(
           key: const ValueKey('tv-home-feature'),
-          height: heroHeight,
+          constraints: BoxConstraints(minHeight: heroHeight),
           child: Stack(
-            fit: StackFit.expand,
             children: [
               if (artwork != null)
                 Positioned(
@@ -153,19 +152,22 @@ class TvHomeFeature extends StatelessWidget {
                   width: constraints.maxWidth * 0.62,
                   child: artwork,
                 ),
-              const _HeroFade(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  LumaLayout.pagePaddingH,
-                  LumaSpacing.md,
-                  LumaLayout.pagePaddingH,
-                  LumaSpacing.md,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox(
-                    width: constraints.maxWidth * 0.5,
-                    child: details,
+              const Positioned.fill(child: _HeroFade()),
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: heroHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.md,
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.md,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: constraints.maxWidth * 0.5,
+                      child: details,
+                    ),
                   ),
                 ),
               ),

@@ -31,7 +31,6 @@ abstract interface class MediaRepository {
   Future<MediaItem> setFavorite(String id, bool value);
   Future<MediaItem> saveNote(String id, String note);
   Future<MediaItem> updateProgress(String id, int positionMs);
-
 }
 
 /// 带本地缓存的实现可在切换服务器时清除旧会话数据。

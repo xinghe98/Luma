@@ -24,9 +24,11 @@ Future<bool?> showPlayerSelectionSheet(
   BuildContext context, {
   required PlayerSelectionController controller,
   required PlayerSelectionKind kind,
+  bool? television,
 }) {
   final isTelevision =
-      AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
+      television ??
+      (AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false);
   final content = PlayerSelectionPanel(
     controller: controller,
     kind: kind,
@@ -59,9 +61,11 @@ Future<bool?> showPlayerSelectionSheet(
 Future<double?> showPlayerSpeedSheet(
   BuildContext context, {
   required PlayerController controller,
+  bool? television,
 }) {
   final isTelevision =
-      AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
+      television ??
+      (AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false);
   final content = _SpeedPanel(controller: controller);
   if (isTelevision ||
       MediaQuery.sizeOf(context).width >= LumaLayout.navigationRailBreakpoint) {
@@ -332,7 +336,10 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
           ? (first == last ? '特别篇' : '特别篇 $first-$last')
           : (first == last ? '第 $season 季' : '第 $season 季 $first-$last');
       segments.add(
-        _EpisodeSegment(label: label, choices: List.unmodifiable(seasonChoices)),
+        _EpisodeSegment(
+          label: label,
+          choices: List.unmodifiable(seasonChoices),
+        ),
       );
       assert(index > start, '分段必须前进');
     }
@@ -389,9 +396,7 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
         LayoutBuilder(
           builder: (context, constraints) {
             // 每格最小 96dp，等比填满；与 B 站选集网格一致的 4-6 列。
-            final columns = (constraints.maxWidth / 96)
-                .floor()
-                .clamp(3, 6);
+            final columns = (constraints.maxWidth / 96).floor().clamp(3, 6);
             return GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -468,7 +473,8 @@ class _EpisodeCell extends StatelessWidget {
     final background = selected
         ? scheme.primaryContainer
         : scheme.surfaceContainerHighest.withValues(alpha: 0.55);
-    final progress = choice.progressMs != null &&
+    final progress =
+        choice.progressMs != null &&
             choice.durationMs != null &&
             choice.durationMs! > 0
         ? (choice.progressMs! / choice.durationMs!).clamp(0.0, 1.0)
@@ -633,8 +639,8 @@ class _QualityGrid extends StatelessWidget {
   }
 }
 
-/// 等宽选择 pill：清晰度/倍速共用；选中描边、禁用降透明、切换中行内转圈。
-class _ChoicePill extends StatelessWidget {
+/// 等宽选择 pill：清晰度/倍速共用；选中描边、获焦强描边、禁用降透明、切换中行内转圈。
+class _ChoicePill extends StatefulWidget {
   const _ChoicePill({
     super.key,
     required this.label,
@@ -655,14 +661,22 @@ class _ChoicePill extends StatelessWidget {
   final bool autofocus;
 
   @override
+  State<_ChoicePill> createState() => _ChoicePillState();
+}
+
+class _ChoicePillState extends State<_ChoicePill> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final radius = BorderRadius.circular(LumaRadii.medium);
+    final selected = widget.selected;
     return Semantics(
       button: true,
       selected: selected,
-      enabled: enabled,
+      enabled: widget.enabled,
       child: Material(
         color: selected
             ? scheme.primaryContainer
@@ -670,12 +684,20 @@ class _ChoicePill extends StatelessWidget {
         borderRadius: radius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          autofocus: autofocus,
-          onTap: enabled ? onTap : null,
+          autofocus: widget.autofocus,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          onTap: widget.enabled ? widget.onTap : null,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: radius,
-              border: selected
+              border: _focused
+                  ? Border.all(
+                      color: scheme.onSurface,
+                      width: LumaStroke.focused,
+                    )
+                  : selected
                   ? Border.all(color: scheme.primary, width: LumaStroke.focused)
                   : null,
             ),
@@ -691,7 +713,7 @@ class _ChoicePill extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        label,
+                        widget.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleSmall?.copyWith(
@@ -704,7 +726,7 @@ class _ChoicePill extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (switching) ...[
+                    if (widget.switching) ...[
                       const SizedBox(width: 6),
                       const SizedBox(
                         width: 13,
@@ -721,10 +743,10 @@ class _ChoicePill extends StatelessWidget {
                     ],
                   ],
                 ),
-                if (description != null) ...[
+                if (widget.description != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    description!,
+                    widget.description!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
@@ -791,9 +813,10 @@ class _SpeedPanel extends StatelessWidget {
                 const SizedBox(height: LumaSpacing.sm),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final columns = (constraints.maxWidth / 96)
-                        .floor()
-                        .clamp(3, 5);
+                    final columns = (constraints.maxWidth / 96).floor().clamp(
+                      3,
+                      5,
+                    );
                     return GridView.count(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
@@ -807,10 +830,10 @@ class _SpeedPanel extends StatelessWidget {
                             key: ValueKey('player-speed-$speed'),
                             label: speed == 1 ? '1.0×' : '$speed×',
                             selected: (speed - current).abs() < 0.001,
+                            autofocus: (speed - current).abs() < 0.001,
                             enabled: true,
                             switching: false,
-                            onTap: () =>
-                                Navigator.of(context).pop(speed),
+                            onTap: () => Navigator.of(context).pop(speed),
                           ),
                       ],
                     );

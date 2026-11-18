@@ -123,13 +123,12 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
               ThemeMode.dark => '深色模式',
             },
             icon: Icons.contrast_rounded,
-            onActivate: () => settings.setThemeMode(
-              switch (settings.themeMode) {
-                ThemeMode.system => ThemeMode.light,
-                ThemeMode.light => ThemeMode.dark,
-                ThemeMode.dark => ThemeMode.system,
-              },
-            ),
+            onActivate: () =>
+                settings.setThemeMode(switch (settings.themeMode) {
+                  ThemeMode.system => ThemeMode.light,
+                  ThemeMode.light => ThemeMode.dark,
+                  ThemeMode.dark => ThemeMode.system,
+                }),
           ),
           _row(
             context,

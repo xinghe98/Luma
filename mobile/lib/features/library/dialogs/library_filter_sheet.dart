@@ -15,7 +15,7 @@ Future<LibraryFilters?> showLibraryFilterSheet(
   var status = showWatchStatus ? initial.status : null;
   var favoritesOnly = initial.favoritesOnly;
   Widget buildContent(BuildContext dialogContext, StateSetter setSheetState) =>
-      Padding(
+      SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           LumaLayout.pagePaddingH,
           LumaSpacing.lg,
@@ -33,6 +33,7 @@ Future<LibraryFilters?> showLibraryFilterSheet(
               const SizedBox(height: LumaSpacing.xs),
               Wrap(
                 spacing: LumaSpacing.xs,
+                runSpacing: LumaSpacing.xs,
                 children: [
                   _StatusChip(
                     label: '不限',
@@ -77,18 +78,21 @@ Future<LibraryFilters?> showLibraryFilterSheet(
                   }),
                   child: const Text('重置'),
                 ),
-                const Spacer(),
-                AdaptiveActionWidth(
-                  maxWidth: LumaLayout.shortActionMaxWidth,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(
-                      dialogContext,
-                      LibraryFilters(
-                        status: status,
-                        favoritesOnly: favoritesOnly,
+                const SizedBox(width: LumaSpacing.sm),
+                Expanded(
+                  child: AdaptiveActionWidth(
+                    maxWidth: LumaLayout.shortActionMaxWidth,
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(
+                        dialogContext,
+                        LibraryFilters(
+                          status: status,
+                          favoritesOnly: favoritesOnly,
+                        ),
                       ),
+                      child: const Text('应用筛选'),
                     ),
-                    child: const Text('应用筛选'),
                   ),
                 ),
               ],
@@ -117,6 +121,7 @@ Future<LibraryFilters?> showLibraryFilterSheet(
   }
   return showModalBottomSheet<LibraryFilters>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     builder: (sheetContext) => SafeArea(
       child: StatefulBuilder(

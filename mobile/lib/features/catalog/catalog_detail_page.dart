@@ -260,11 +260,8 @@ class _CatalogDetailPageState extends State<CatalogDetailPage> {
                       maximumSize: const Size.square(48),
                       backgroundColor: isTelevision
                           ? Theme.of(context).colorScheme.surfaceContainerHigh
-                          : Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHigh.withValues(
-                              alpha: 0.9,
-                            ),
+                          : Theme.of(context).colorScheme.surfaceContainerHigh
+                                .withValues(alpha: 0.9),
                       foregroundColor: Theme.of(context).colorScheme.onSurface,
                       shape: const CircleBorder(),
                     ),
@@ -321,7 +318,10 @@ class _CatalogDetailPageState extends State<CatalogDetailPage> {
                       ),
                     if (_error != null)
                       Positioned(
-                        top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+                        top: isTelevision
+                            ? 0
+                            : MediaQuery.paddingOf(context).top +
+                                  kToolbarHeight,
                         left: 0,
                         right: 0,
                         child: MaterialBanner(

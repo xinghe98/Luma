@@ -24,21 +24,23 @@ class DetailSections extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionHeader(title: '标签'),
-        const SizedBox(height: LumaSpacing.xs),
-        Wrap(
-          spacing: LumaSpacing.xs,
-          runSpacing: LumaSpacing.xs,
-          children: item.tags
-              .map(
-                (tag) => ActionChip(
-                  label: Text(tag),
-                  onPressed: () => _searchTag(context, tag),
-                ),
-              )
-              .toList(),
-        ),
-        const SizedBox(height: LumaSpacing.xl),
+        if (item.tags.isNotEmpty) ...[
+          const SectionHeader(title: '标签'),
+          const SizedBox(height: LumaSpacing.xs),
+          Wrap(
+            spacing: LumaSpacing.xs,
+            runSpacing: LumaSpacing.xs,
+            children: item.tags
+                .map(
+                  (tag) => ActionChip(
+                    label: Text(tag),
+                    onPressed: () => _searchTag(context, tag),
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: LumaSpacing.xl),
+        ],
         SectionHeader(
           title: '笔记',
           action: TextButton.icon(
@@ -98,7 +100,7 @@ class DetailSections extends StatelessWidget {
       context.showLumaSnack('笔记已保存');
     } on Object catch (error) {
       if (!context.mounted) return;
-      context.showLumaSnack('笔记保存失败：$error');
+      context.showLumaSnack('笔记保存失败：${presentUserError(error)}');
     }
   }
 }

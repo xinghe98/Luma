@@ -27,9 +27,11 @@ Future<T?> showSingleChoiceSheet<T>(
   required String supportingText,
   required T? selectedValue,
   required List<BottomSheetChoice<T>> choices,
+  bool? television,
 }) {
   final isTelevision =
-      AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
+      television ??
+      (AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false);
   final content = _SingleChoiceSheet<T>(
     title: title,
     supportingText: supportingText,
@@ -122,10 +124,7 @@ class _SingleChoiceSheetState<T> extends State<_SingleChoiceSheet<T>> {
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    widget.title,
-                    style: theme.textTheme.titleLarge,
-                  ),
+                  child: Text(widget.title, style: theme.textTheme.titleLarge),
                 ),
                 // 所有调用方共用同一关闭动作；触控 48dp 与 Back/Escape 等价。
                 IconButton(

@@ -32,3 +32,19 @@ Future<void> waitForRouteTransition(BuildContext context) async {
   }
   await WidgetsBinding.instance.endOfFrame;
 }
+
+/// 收集当前上下文所在路由链（含外层壳路由），并订阅各层栈顶状态变化。
+List<ModalRoute<dynamic>> dependOnAncestorRoutes(BuildContext context) {
+  final routes = <ModalRoute<dynamic>>[];
+  BuildContext? cursor = context;
+  while (cursor != null && cursor.mounted) {
+    ModalRoute.isCurrentOf(cursor);
+    final route = ModalRoute.of(cursor);
+    if (route == null) break;
+    routes.add(route);
+    final navigator = route.navigator;
+    if (navigator == null || !navigator.mounted) break;
+    cursor = navigator.context;
+  }
+  return routes;
+}

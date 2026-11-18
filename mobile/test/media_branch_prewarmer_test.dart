@@ -49,25 +49,13 @@ void main() {
     await tester.runAsync(() => prewarmer.warm(context));
 
     expect(prewarmer.photos.length, lessThanOrEqualTo(12));
-    expect(
-      prewarmer.catalogItems(CatalogKind.movie),
-      hasLength(1),
-    );
-    expect(
-      prewarmer.catalogItems(CatalogKind.series),
-      hasLength(1),
-    );
-    expect(repository.calls, {
-      CatalogKind.movie: 1,
-      CatalogKind.series: 1,
-    });
+    expect(prewarmer.catalogItems(CatalogKind.movie), hasLength(1));
+    expect(prewarmer.catalogItems(CatalogKind.series), hasLength(1));
+    expect(repository.calls, {CatalogKind.movie: 1, CatalogKind.series: 1});
     expect(precachedImages, lessThanOrEqualTo(6));
 
     await tester.runAsync(() => prewarmer.warm(context));
-    expect(repository.calls, {
-      CatalogKind.movie: 1,
-      CatalogKind.series: 1,
-    });
+    expect(repository.calls, {CatalogKind.movie: 1, CatalogKind.series: 1});
 
     session.update(origin: 'https://second.test', token: 'next-token');
     expect(prewarmer.photos, isEmpty);

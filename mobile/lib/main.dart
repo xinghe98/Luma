@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
@@ -15,6 +17,7 @@ import 'app/app_window_controller.dart';
 import 'core/theme.dart';
 import 'core/theme/tv_theme.dart';
 import 'features/player/widgets/mini_player_overlay.dart';
+import 'features/shell/app_destination.dart';
 import 'shared/branding/brand_mark.dart';
 
 Future<void> main() async {
@@ -69,6 +72,7 @@ class _LumaAppState extends State<LumaApp> {
   late final GoRouter _router;
   late final ThemeData _lightTheme;
   late final ThemeData _darkTheme;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
@@ -82,13 +86,51 @@ class _LumaAppState extends State<LumaApp> {
     _darkTheme = isTelevision
         ? applyTvTheme(LumaTheme.dark())
         : LumaTheme.dark();
+    _lifecycleListener = AppLifecycleListener(
+      onStateChange: _handleLifecycleState,
+      onExitRequested: _handleExitRequested,
+    );
     if (widget.ownsDependencies) {
       unawaited(widget.dependencies.restoreSession());
       unawaited(widget.dependencies.settings.restoreThemeMode());
     }
   }
+
+  void _handleLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(widget.dependencies.playerSession.onAppBackgrounded());
+    }
+  }
+
+  Future<AppExitResponse> _handleExitRequested() async {
+    try {
+      await Future.wait<void>([
+        widget.dependencies.playerSession.close(invalidateCatalog: false),
+        if (widget.ownsDependencies && widget.dependencies.proxy != null)
+          widget.dependencies.proxy!.stop(),
+      ]).timeout(const Duration(seconds: 2));
+    } on Object {
+      // 关闭前最佳努力清理超时或失败都不阻塞退出。
+    }
+    return AppExitResponse.exit;
+  }
+
+  void _handleGlobalBack() {
+    unawaited(_router.routerDelegate.navigatorKey.currentState?.maybePop());
+  }
+
+  void _handleGlobalSearch() {
+    if (!widget.dependencies.session.isConnected) return;
+    final currentPath = _router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath.startsWith('/player/')) return;
+    _router.go(AppDestination.search.path);
+  }
+
   @override
   void dispose() {
+    _lifecycleListener.dispose();
     _router.dispose();
     if (widget.ownsDependencies) widget.dependencies.dispose();
     super.dispose();
@@ -96,6 +138,7 @@ class _LumaAppState extends State<LumaApp> {
 
   @override
   Widget build(BuildContext context) {
+    final isTelevision = widget.dependencies.deviceProfile.isTelevision;
     return AppScope(
       dependencies: widget.dependencies,
       child: ListenableBuilder(
@@ -120,21 +163,37 @@ class _LumaAppState extends State<LumaApp> {
           themeMode: widget.dependencies.settings.themeMode,
           routerConfig: _router,
           // 小窗叠在路由树之上（含 Navigator 内 Dialog），保证始终最前。
-          builder: (context, child) => Stack(
-            fit: StackFit.expand,
-            children: [
-              _LaunchBrandOverlay(child: child ?? const SizedBox.shrink()),
-              // TV 没有小窗播放：退出播放器即结束播放会话。
-              if (!widget.dependencies.deviceProfile.isTelevision)
-                MiniPlayerOverlay(
-                  session: widget.dependencies.playerSession,
-                  onExpand: (mediaId) => _router.pushNamed<void>(
-                    AppRoute.player,
-                    pathParameters: {'mediaId': mediaId},
+          builder: (context, child) {
+            Widget routedChild = child ?? const SizedBox.shrink();
+            if (!isTelevision) {
+              routedChild = CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowLeft,
+                    alt: true,
+                  ): _handleGlobalBack,
+                  const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+                      _handleGlobalSearch,
+                },
+                child: routedChild,
+              );
+            }
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                _LaunchBrandOverlay(child: routedChild),
+                // TV 没有小窗播放：退出播放器即结束播放会话。
+                if (!isTelevision)
+                  MiniPlayerOverlay(
+                    session: widget.dependencies.playerSession,
+                    onExpand: (mediaId) => _router.pushNamed<void>(
+                      AppRoute.player,
+                      pathParameters: {'mediaId': mediaId},
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ),
     );

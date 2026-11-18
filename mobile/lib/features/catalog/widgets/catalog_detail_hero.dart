@@ -250,7 +250,8 @@ class _TvCatalogHero extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: SizedBox(
-                      width: constraints.maxWidth >= LumaTvLayout.detailSplitWidth
+                      width:
+                          constraints.maxWidth >= LumaTvLayout.detailSplitWidth
                           ? constraints.maxWidth * 0.65
                           : constraints.maxWidth,
                       child: Column(
@@ -490,18 +491,18 @@ class _HeroInformation extends StatelessWidget {
       children: [
         Text(
           item.title,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-            color: scheme.onSurface,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(color: scheme.onSurface),
         ),
         if (item.originalTitle.isNotEmpty && item.originalTitle != item.title)
           Padding(
             padding: const EdgeInsets.only(top: LumaSpacing.xxs),
             child: Text(
               item.originalTitle,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         const SizedBox(height: LumaSpacing.sm),
@@ -520,9 +521,9 @@ class _HeroInformation extends StatelessWidget {
               if (item.communityRating != null)
                 Text(
                   '★ ${item.communityRating!.toStringAsFixed(1)}',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: scheme.primary,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleMedium?.copyWith(color: scheme.primary),
                 ),
               ...item.genres
                   .take(2)
@@ -564,6 +565,7 @@ class _PrimaryPlayButton extends StatelessWidget {
         onPressed: item.playableMediaId.isEmpty
             ? null
             : () => onPlay(item.playableMediaId),
+        icon: const Icon(Icons.play_arrow_rounded),
         label: Text(item.progressMs > 0 ? '继续观看' : '播放'),
         style: FilledButton.styleFrom(
           minimumSize: const Size(0, LumaLayout.buttonHeight),

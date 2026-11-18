@@ -25,15 +25,9 @@ class TvConnectionLayout extends StatelessWidget {
           children: [
             const BrandMark(variant: BrandMarkVariant.horizontal, height: 48),
             const SizedBox(height: LumaSpacing.xl),
-            Text(
-              '你的影库，\n在大屏相见',
-              style: theme.textTheme.headlineLarge,
-            ),
+            Text('你的影库，\n在大屏相见', style: theme.textTheme.headlineLarge),
             const SizedBox(height: LumaSpacing.lg),
-            Text(
-              '连接轻影服务器',
-              style: theme.textTheme.headlineSmall,
-            ),
+            Text('连接轻影服务器', style: theme.textTheme.headlineSmall),
             const SizedBox(height: LumaSpacing.sm),
             Text(
               '输入服务器的局域网地址和账号。连接后，即可浏览和播放你的影库。',
@@ -59,10 +53,7 @@ class TvConnectionLayout extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      '服务器登录',
-                      style: theme.textTheme.headlineSmall,
-                    ),
+                    child: Text('服务器登录', style: theme.textTheme.headlineSmall),
                   ),
                   ?proxyAction,
                 ],

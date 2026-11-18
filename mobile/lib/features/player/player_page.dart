@@ -220,6 +220,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final controller = _controller;
     final interaction = _interaction;
+    final session = _session;
     final systemUi = _systemUi;
     final extras = context.luma;
     if (controller == null || interaction == null) {
@@ -227,40 +228,51 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         loading: _loading,
         error: _loadError,
         onRetry: _loadMedia,
+        isTelevision: _isTelevision,
       );
     }
+    Widget buildScene() => PlayerScene(
+      controller: controller,
+      interaction: interaction,
+      selection: _selection,
+      // 收起过程中先卸下全屏纹理，从小窗还原时等小窗纹理卸载完毕再挂载，避免双绑定。
+      attachVideo: !_minimizing && !(session?.miniSurfaceMounted ?? false),
+      onBack: _closeAndPop,
+      onMinimize: _isTelevision ? null : _minimizeAndPop,
+      onRotate: systemUi != null && systemUi.canRotate
+          ? () => unawaited(systemUi.rotate())
+          : null,
+      isTelevision: _isTelevision,
+      isDesktop: systemUi?.isDesktop ?? false,
+      isFullScreen: _fullscreen,
+      onToggleFullScreen: systemUi != null && systemUi.isDesktop
+          ? () => unawaited(_toggleFullScreen())
+          : null,
+      onEscape: systemUi != null && systemUi.isDesktop
+          ? () => unawaited(_handleEscape())
+          : _isTelevision
+          ? _handleTvBack
+          : null,
+    );
     return Scaffold(
       backgroundColor: extras.playerInk,
       body: _PlayerPopGuard(
         controller: controller,
         minimizing: _minimizing,
-        onPopped: () => unawaited(_session?.close()),
+        onPopped: () {
+          // 手势返回触发出栈即刻恢复进入前方向与系统栏，不等 300ms 退场动画结束。
+          unawaited(_systemUi?.exit());
+          unawaited(_session?.close());
+        },
         // TV 返回由单一 PopScope 状态判定分层处理，与键盘 Escape 共用逻辑。
         television: _isTelevision,
         onBackRequested: _handleTvBack,
-        child: PlayerScene(
-          controller: controller,
-          interaction: interaction,
-          selection: _selection,
-          // 收起过程中先卸下全屏纹理，再交给小窗挂载，避免双绑定。
-          attachVideo: !_minimizing,
-          onBack: _closeAndPop,
-          onMinimize: _isTelevision ? null : _minimizeAndPop,
-          onRotate: systemUi != null && systemUi.canRotate
-              ? () => unawaited(systemUi.rotate())
-              : null,
-          isTelevision: _isTelevision,
-          isDesktop: systemUi?.isDesktop ?? false,
-          isFullScreen: _fullscreen,
-          onToggleFullScreen: systemUi != null && systemUi.isDesktop
-              ? () => unawaited(_toggleFullScreen())
-              : null,
-          onEscape: systemUi != null && systemUi.isDesktop
-              ? () => unawaited(_handleEscape())
-              : _isTelevision
-              ? _handleTvBack
-              : null,
-        ),
+        child: session == null
+            ? buildScene()
+            : ListenableBuilder(
+                listenable: session,
+                builder: (_, _) => buildScene(),
+              ),
       ),
     );
   }
@@ -274,7 +286,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!mounted) return;
       _session?.minimize();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).pop();
+        if (mounted) {
+          unawaited(_systemUi?.exit());
+          Navigator.of(context).pop();
+        }
       });
     });
   }
@@ -282,6 +297,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 正常返回会结束播放，避免未明确收起时继续占用解码器；
   /// 深链播放器没有来源栈时回到设备着陆页，不停留在无法退出的页面。
   void _closeAndPop() {
+    unawaited(_systemUi?.exit());
     unawaited(_session?.close());
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
@@ -315,11 +331,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  /// Escape 优先退出全屏，窗口模式下才关闭播放器页面。
+  /// Escape 优先退出全屏，窗口模式下未锁定时才关闭播放器页面。
   Future<void> _handleEscape() async {
     final systemUi = _systemUi;
     if (systemUi != null && await systemUi.exitFullScreen()) {
       if (mounted) setState(() => _fullscreen = false);
+      return;
+    }
+    final controller = _controller;
+    if (controller != null && controller.locked) {
+      controller.showLockHint();
       return;
     }
     if (mounted) _closeAndPop();
@@ -331,20 +352,31 @@ class _PlayerRouteLoadingState extends StatelessWidget {
     required this.loading,
     required this.error,
     required this.onRetry,
+    required this.isTelevision,
   });
 
   final bool loading;
   final String? error;
   final Future<void> Function() onRetry;
+  final bool isTelevision;
 
   @override
   Widget build(BuildContext context) {
     final extras = context.luma;
+    final navigator = Navigator.of(context);
+    final canPop = navigator.canPop();
     return Scaffold(
       backgroundColor: extras.playerInk,
       appBar: AppBar(
         backgroundColor: extras.playerInk,
         foregroundColor: extras.onPlayerInk,
+        leading: canPop
+            ? null
+            : BackButton(
+                onPressed: () => context.go(
+                  AppDestination.landingPath(television: isTelevision),
+                ),
+              ),
         title: const Text('播放器'),
       ),
       body: Stack(

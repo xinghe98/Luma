@@ -136,11 +136,7 @@ final class MediaBranchPrewarmer {
   bool get _isComplete =>
       _photosReady && _catalogReady.length == CatalogKind.values.length;
 
-  Future<void> _run(
-    BuildContext context,
-    int epoch,
-    int generation,
-  ) async {
+  Future<void> _run(BuildContext context, int epoch, int generation) async {
     try {
       final page = await _media.searchPage(
         const MediaFilter(type: MediaType.image),
@@ -163,12 +159,7 @@ final class MediaBranchPrewarmer {
         _catalogItems[kind] = items;
         _catalogReady.add(kind);
         if (kind == CatalogKind.movie) {
-          await _precachePosters(
-            context,
-            items.take(3),
-            epoch,
-            generation,
-          );
+          await _precachePosters(context, items.take(3), epoch, generation);
         }
       } on Object {
         // 单个影视分区失败时保留其他已经完成的预热结果。
@@ -184,14 +175,10 @@ final class MediaBranchPrewarmer {
   ) async {
     if (!context.mounted) return;
     final viewportWidth = MediaQuery.sizeOf(context).width;
-    final contentWidth = math.min(
-      viewportWidth,
-      LumaLayout.contentMaxWidth,
-    );
+    final contentWidth = math.min(viewportWidth, LumaLayout.contentMaxWidth);
     final gridWidth = math.max(1.0, contentWidth - LumaSpacing.md);
     final columns = LumaLayout.gridColumns(gridWidth);
-    final tileWidth =
-        (gridWidth - LumaSpacing.xs * (columns - 1)) / columns;
+    final tileWidth = (gridWidth - LumaSpacing.xs * (columns - 1)) / columns;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     for (final item in items) {
       if (!_isCurrent(epoch, generation) || !context.mounted) return;
@@ -222,11 +209,7 @@ final class MediaBranchPrewarmer {
     final cacheWidth = (138 * dpr).round().clamp(1, 640);
     for (final item in items) {
       if (!_isCurrent(epoch, generation) || !context.mounted) return;
-      await _precachePath(
-        context,
-        item.posterUrl,
-        cacheWidth: cacheWidth,
-      );
+      await _precachePath(context, item.posterUrl, cacheWidth: cacheWidth);
     }
   }
 
@@ -249,9 +232,7 @@ final class MediaBranchPrewarmer {
   }
 
   bool _isCurrent(int epoch, int generation) =>
-      !_disposed &&
-      _session.epoch == epoch &&
-      _generation == generation;
+      !_disposed && _session.epoch == epoch && _generation == generation;
 
   void _syncEpoch() {
     if (_epoch == _session.epoch) return;

@@ -35,9 +35,10 @@ class CatalogCard extends StatelessWidget {
   final ValueChanged<bool>? onFocusChange;
   final double focusBorderWidth;
 
-  /// 为作品海报生成稳定标签；同一路由内同一作品只能出现一次。
-  static String heroTagFor(CatalogItem item) =>
-      'catalog-${item.kind.name}-${item.id}';
+  /// 为作品海报生成稳定标签；不同列表路由可通过 [scope] 隔离，避免整屏海报同时飞行。
+  static String heroTagFor(CatalogItem item, {String? scope}) => scope == null
+      ? 'catalog-${item.kind.name}-${item.id}'
+      : 'catalog-$scope-${item.kind.name}-${item.id}';
 
   /// 让海报沿最短直线路径缩放，避免起点与落点接近时出现弧线漂移。
   static RectTween straightRectTween(Rect? begin, Rect? end) =>

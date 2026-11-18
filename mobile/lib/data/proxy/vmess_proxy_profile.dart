@@ -130,14 +130,14 @@ final class VmessProfileParser {
 
   /// 去掉剪贴板常见杂质：BOM、零宽字符、首尾空白与尾部中英文标点。
   static String _sanitizeClipboardLink(String value) {
-    var text = value.replaceAll(RegExp(r'[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]'), '');
+    var text = value.replaceAll(
+      RegExp(r'[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]'),
+      '',
+    );
     text = text.replaceAll(RegExp(r'[\u200b-\u200d\ufeff\u2060]'), '');
     text = text.trim();
     // 聊天复制时常带句读：vmess://...。 / ...，
-    text = text.replaceFirst(
-      RegExp(r'''[,\.;:，。；：、！？!?'"”’》〉】）)\]]+$'''),
-      '',
-    );
+    text = text.replaceFirst(RegExp(r'''[,\.;:，。；：、！？!?'"”’》〉】）)\]]+$'''), '');
     return text.trim();
   }
 

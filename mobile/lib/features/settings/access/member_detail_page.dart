@@ -174,6 +174,7 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
   }
 
   Future<List<Source>> _sourcesFuture() => widget.sources.list(refresh: true);
+
   /// 停用成员时会撤销其全部登录设备（服务端在同一事务内执行），先确认再提交。
   Future<void> _setEnabled(bool value) async {
     if (!value) {
@@ -191,7 +192,7 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
       final user = await widget.access.updateUser(_user.id, enabled: value);
       if (mounted) setState(() => _user = user);
     } on Object catch (error) {
-      if (mounted) context.showLumaSnack('更新失败：$error');
+      if (mounted) context.showLumaSnack('更新失败：${presentUserError(error)}');
     } finally {
       if (mounted) setState(() => _savingUser = false);
     }
@@ -211,11 +212,12 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
         );
       }
     } on Object catch (error) {
-      if (mounted) context.showLumaSnack('授权更新失败：$error');
+      if (mounted) context.showLumaSnack('授权更新失败：${presentUserError(error)}');
     } finally {
       if (mounted) setState(() => _saving.remove(sourceID));
     }
   }
+
   Future<void> _revokeSession(LoginSession session) async {
     final confirmed = await showConfirmationDialog(
       context,
@@ -241,7 +243,7 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
     } on Object catch (error) {
       if (mounted) {
         setState(() => _saving.remove(session.id));
-        context.showLumaSnack('撤销失败：$error');
+        context.showLumaSnack('撤销失败：${presentUserError(error)}');
       }
     }
   }
@@ -267,7 +269,7 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
     } on Object catch (error) {
       if (mounted) {
         setState(() => _savingUser = false);
-        context.showLumaSnack('重置失败：$error');
+        context.showLumaSnack('重置失败：${presentUserError(error)}');
       }
     }
   }
@@ -370,9 +372,8 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
                     ? Icons.visibility_off_rounded
                     : Icons.visibility_rounded,
               ),
-              onPressed: () => setState(
-                () => _confirmationVisible = !_confirmationVisible,
-              ),
+              onPressed: () =>
+                  setState(() => _confirmationVisible = !_confirmationVisible),
             ),
           ),
           onSubmitted: (_) => _confirm(),

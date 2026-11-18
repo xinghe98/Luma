@@ -57,8 +57,10 @@ class ImagePreviewChrome extends StatelessWidget {
             padding: const EdgeInsets.all(LumaSpacing.sm),
             child: Semantics(
               liveRegion: true,
-              child: Text('$error\n可再次点击删除重试。',
-                style: TextStyle(color: colors.onErrorContainer)),
+              child: Text(
+                '$error\n可再次点击删除重试。',
+                style: TextStyle(color: colors.onErrorContainer),
+              ),
             ),
           ),
         ),
@@ -106,41 +108,60 @@ class ImagePreviewChrome extends StatelessWidget {
         ),
         child: SafeArea(
           bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              LumaSpacing.xs,
-              LumaSpacing.xs,
-              LumaSpacing.xs,
-              LumaSpacing.xl,
-            ),
-            child: Row(
-              children: [
-                detailsButton,
-                const Spacer(),
-                IconButton.filledTonal(
-                  tooltip: '放大',
-                  style: chromeStyle,
-                  onPressed: zoomIn,
-                  icon: const Icon(Icons.zoom_in_rounded),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final available = constraints.maxWidth;
+              final horizontalInset = available >= 320 ? LumaSpacing.xs : 0.0;
+              final gap = available - horizontalInset * 2 >= 304
+                  ? LumaSpacing.xs
+                  : 0.0;
+              final row = Row(
+                mainAxisAlignment: available < 288
+                    ? MainAxisAlignment.spaceBetween
+                    : MainAxisAlignment.start,
+                children: [
+                  detailsButton,
+                  if (available >= 288) const Spacer(),
+                  IconButton.filledTonal(
+                    tooltip: '放大',
+                    style: chromeStyle,
+                    onPressed: zoomIn,
+                    icon: const Icon(Icons.zoom_in_rounded),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: '缩小',
+                    style: chromeStyle,
+                    onPressed: zoomOut,
+                    icon: const Icon(Icons.zoom_out_rounded),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: '还原',
+                    style: chromeStyle,
+                    onPressed: onReset,
+                    icon: const Icon(Icons.fit_screen_rounded),
+                  ),
+                  if (gap > 0) SizedBox(width: gap),
+                  _deleteButton(theme, chromeStyle),
+                  if (gap > 0) SizedBox(width: gap),
+                  closeButton,
+                ],
+              );
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalInset,
+                  LumaSpacing.xs,
+                  horizontalInset,
+                  LumaSpacing.xl,
                 ),
-                IconButton.filledTonal(
-                  tooltip: '缩小',
-                  style: chromeStyle,
-                  onPressed: zoomOut,
-                  icon: const Icon(Icons.zoom_out_rounded),
-                ),
-                IconButton.filledTonal(
-                  tooltip: '还原',
-                  style: chromeStyle,
-                  onPressed: onReset,
-                  icon: const Icon(Icons.fit_screen_rounded),
-                ),
-                const SizedBox(width: LumaSpacing.xs),
-                _deleteButton(theme, chromeStyle),
-                const SizedBox(width: LumaSpacing.xs),
-                closeButton,
-              ],
-            ),
+                child: available < 288
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(width: 288, child: row),
+                      )
+                    : row,
+              );
+            },
           ),
         ),
       );
