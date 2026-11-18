@@ -583,7 +583,7 @@ type Source struct {
 
 ```go
 type MediaSource interface {
-    Walk(ctx context.Context, fn func(FileEntry) error) error
+    Walk(ctx context.Context, accept func(string) bool, fn func(FileEntry) error) error
     Open(ctx context.Context, relativePath string) (io.ReadSeekCloser, error)
     Stat(ctx context.Context, relativePath string) (FileInfo, error)
     Health(ctx context.Context) (SourceHealth, error)

@@ -41,6 +41,7 @@ storage:
 		t.Fatal("paths were not resolved relative to the config file")
 	}
 }
+
 // TestLoadAcceptsExplicitFaststartCacheQuota 验证 YAML 可覆盖 faststart 缓存配额。
 func TestLoadAcceptsExplicitFaststartCacheQuota(t *testing.T) {
 	base := t.TempDir()

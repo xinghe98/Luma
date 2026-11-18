@@ -117,9 +117,22 @@ func TestScanMetadataRunQueuesOnlyCurrentUnfinishedWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pending, err := catalogs.PendingMetadataScans(ctx)
+	if err != nil || len(pending) != 1 || pending[0].ID != job.ID {
+		t.Fatalf("待办扫描 = %v, %v", pending, err)
+	}
+	// 下一次扫描可以先看见同一个视频，先前提交的扫描仍要能关联作品。
+	next := createAndClaimScan(t, scans, source.ID, "scan_next", now.Add(time.Second))
+	if _, err := scans.ReconcileFile(ctx, next.ID, source.ID, "unused", file, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	count, err := catalogs.QueueMetadataForScan(ctx, job.ID, source.ID, now)
 	if err != nil {
 		t.Fatal(err)
+	}
+	pending, err = catalogs.PendingMetadataScans(ctx)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("入队后的待办扫描 = %v, %v", pending, err)
 	}
 	if count != 1 {
 		t.Fatalf("queued item count = %d, want 1", count)

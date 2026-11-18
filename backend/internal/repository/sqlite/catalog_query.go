@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -253,24 +252,51 @@ func (r *CatalogRepository) querySummaries(ctx context.Context, where string, ar
 	return items, nil
 }
 
+// attachCatalogMetadata 按传入的作品顺序批量补齐资料、当前用户的收藏和演职员头像。
 func (r *CatalogRepository) attachCatalogMetadata(ctx context.Context, items []domain.CatalogItem, userID string) error {
-	for index := range items {
-		item := &items[index]
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	page, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT original_title,overview,tagline,release_date,end_date,
+			certification,community_rating,vote_count,genres_json,countries_json,studios_json,credits_json,
+			external_ids_json,metadata_status,metadata_revision,metadata_error_code,provider,provider_item_id,
+			identity_locked,COALESCE((SELECT id FROM catalog_artwork a WHERE a.catalog_item_id=c.id AND a.artwork_type='poster'),''),
+			COALESCE((SELECT id FROM catalog_artwork a WHERE a.catalog_item_id=c.id AND a.artwork_type='backdrop'),''),
+			COALESCE(u.favorite,0),COALESCE(u.revision,0),
+			(SELECT json_group_object(provider_person_id,id) FROM catalog_credit_artwork WHERE catalog_item_id=c.id)
+		FROM json_each(?) page JOIN catalog_items c ON c.id=page.value
+		LEFT JOIN catalog_user_data u ON u.catalog_item_id=c.id AND u.user_id=?
+		ORDER BY page.key`, string(page), userID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for i := range items {
+		if !rows.Next() {
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			return sql.ErrNoRows
+		}
+		item := &items[i]
+		var artworkJSON string
 		var original, overview, tagline, releaseDate, endDate, certification sql.NullString
 		var rating sql.NullFloat64
 		var genres, countries, studios, credits, external string
 		var errorCode, provider, providerItem sql.NullString
 		var locked int
-		err := r.db.QueryRowContext(ctx, `SELECT original_title,overview,tagline,release_date,end_date,
-			certification,community_rating,vote_count,genres_json,countries_json,studios_json,credits_json,
-			external_ids_json,metadata_status,metadata_revision,metadata_error_code,provider,provider_item_id,
-			identity_locked,COALESCE((SELECT id FROM catalog_artwork a WHERE a.catalog_item_id=catalog_items.id AND a.artwork_type='poster'),''),
-			COALESCE((SELECT id FROM catalog_artwork a WHERE a.catalog_item_id=catalog_items.id AND a.artwork_type='backdrop'),'')
-			FROM catalog_items WHERE id=?`, item.ID).
-			Scan(&original, &overview, &tagline, &releaseDate, &endDate, &certification, &rating,
-				&item.VoteCount, &genres, &countries, &studios, &credits, &external,
-				&item.MetadataStatus, &item.MetadataRevision, &errorCode, &provider, &providerItem,
-				&locked, &item.PosterArtworkID, &item.BackdropArtworkID)
+		err := rows.Scan(&original, &overview, &tagline, &releaseDate, &endDate, &certification, &rating,
+			&item.VoteCount, &genres, &countries, &studios, &credits, &external,
+			&item.MetadataStatus, &item.MetadataRevision, &errorCode, &provider, &providerItem,
+			&locked, &item.PosterArtworkID, &item.BackdropArtworkID, &item.Favorite, &item.FavoriteRevision, &artworkJSON)
 		if err != nil {
 			return err
 		}
@@ -286,57 +312,18 @@ func (r *CatalogRepository) attachCatalogMetadata(ctx context.Context, items []d
 		_ = json.Unmarshal([]byte(studios), &item.Studios)
 		_ = json.Unmarshal([]byte(credits), &item.Credits)
 		_ = json.Unmarshal([]byte(external), &item.ExternalIDs)
-		if err := r.attachCreditArtworkIDs(ctx, item); err != nil {
-			return err
+		if len(item.Credits) > 0 {
+			var artwork map[string]string
+			if err := json.Unmarshal([]byte(artworkJSON), &artwork); err != nil {
+				return err
+			}
+			for i := range item.Credits {
+				credit := &item.Credits[i]
+				credit.ProfileArtworkID = artwork[credit.ProviderPersonID]
+			}
 		}
-		if err := r.attachCatalogFavorite(ctx, item, userID); err != nil {
-			return err
-		}
 	}
-	return nil
-}
-
-// attachCreditArtworkIDs 将持久化的头像缓存键关联回公开演职员资料。
-func (r *CatalogRepository) attachCreditArtworkIDs(ctx context.Context, item *domain.CatalogItem) error {
-	if len(item.Credits) == 0 {
-		return nil
-	}
-	rows, err := r.db.QueryContext(ctx, `SELECT provider_person_id,id FROM catalog_credit_artwork
-		WHERE catalog_item_id=?`, item.ID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	ids := make(map[string]string)
-	for rows.Next() {
-		var personID, artworkID string
-		if err := rows.Scan(&personID, &artworkID); err != nil {
-			return err
-		}
-		ids[personID] = artworkID
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for index := range item.Credits {
-		item.Credits[index].ProfileArtworkID = ids[item.Credits[index].ProviderPersonID]
-	}
-	return nil
-}
-
-// attachCatalogFavorite 将作品级收藏附加到已经通过来源授权过滤的作品。
-func (r *CatalogRepository) attachCatalogFavorite(ctx context.Context, item *domain.CatalogItem, userID string) error {
-	var favorite int
-	err := r.db.QueryRowContext(ctx, `SELECT favorite,revision FROM catalog_user_data
-		WHERE user_id=? AND catalog_item_id=?`, userID, item.ID).Scan(&favorite, &item.FavoriteRevision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	item.Favorite = favorite == 1
-	return nil
+	return rows.Err()
 }
 
 // attachCatalogVersions 返回电影的所有本地文件版本；电视剧继续使用剧集列表。

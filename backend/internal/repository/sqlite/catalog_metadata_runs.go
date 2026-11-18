@@ -5,10 +5,32 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/xinghe98/Luma/backend/internal/domain"
 )
 
+// PendingMetadataScans 读取已完成且尚未建立资料运行的扫描，供同步器在整理前确定本轮范围。
+func (r *CatalogRepository) PendingMetadataScans(ctx context.Context) ([]domain.ScanJob, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT s.id,s.source_id FROM scan_jobs s
+		WHERE s.status='completed' AND NOT EXISTS (SELECT 1 FROM catalog_scrape_runs r WHERE r.scan_job_id=s.id)
+		ORDER BY s.finished_at_ms,s.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var scans []domain.ScanJob
+	for rows.Next() {
+		var scan domain.ScanJob
+		if err := rows.Scan(&scan.ID, &scan.SourceID); err != nil {
+			return nil, err
+		}
+		scans = append(scans, scan)
+	}
+	return scans, rows.Err()
+}
+
 // QueueMetadataForScan 在作品库同步完成后创建本次扫描的资料运行。
-// 已有同一扫描的运行不会覆盖正在执行的任务，确保重复信号幂等。
+// 入队与清理扫描视频清单在同一事务提交，重复调用保留已有运行。
 func (r *CatalogRepository) QueueMetadataForScan(ctx context.Context, scanID, sourceID string, now time.Time) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -29,7 +51,7 @@ func (r *CatalogRepository) QueueMetadataForScan(ctx context.Context, scanID, so
 		AND EXISTS (
 			SELECT 1 FROM catalog_media_links l JOIN media_items m ON m.id=l.media_id
 			WHERE l.catalog_item_id=c.id AND l.match_status='matched'
-			AND m.source_id=? AND m.last_seen_scan_id=? AND m.status<>'missing'
+			AND m.source_id=? AND m.id IN (SELECT media_id FROM scan_metadata_media WHERE scan_job_id=?) AND m.status<>'missing'
 		)`, scanID, sourceID, sourceID, scanID)
 	if err != nil {
 		return 0, fmt.Errorf("关联扫描资料作品: %w", err)
@@ -62,6 +84,9 @@ func (r *CatalogRepository) QueueMetadataForScan(ctx context.Context, scanID, so
 		if err != nil {
 			return 0, fmt.Errorf("入队扫描资料任务: %w", err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM scan_metadata_media WHERE scan_job_id=?`, scanID); err != nil {
+		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err

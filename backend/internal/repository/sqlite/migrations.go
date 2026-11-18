@@ -48,6 +48,7 @@ var allMigrations = []migration{
 	{version: 21, name: "021_file_created_at", sql: migrations.FileCreatedAt, checksum: "8eb18c4890a52aca70c868fe79bc69d54beb8e77d2394707164186abd0e5a014"},
 	{version: 22, name: "022_media_added_at_index", sql: migrations.MediaAddedAtIndex, checksum: "60cfeb4122dee567054514b0262d2fd234e06ab7dce9a3c872997f8cf6042081"},
 	{version: 23, name: "023_media_delete_tombstone", sql: migrations.MediaDeleteTombstone, checksum: "61f28b8ded7a276e411419c0947cabb9c9bbd79898f18421e2e427303ac2243d"},
+	{version: 24, name: "024_scan_metadata_media", sql: migrations.ScanMetadataMedia, checksum: "0195cbd1515f495a22066ef66189a6a1a843573549869c04320a4898f03b56e3"},
 }
 
 // migrate 校验已发布迁移，在单个事务中幂等升级数据库并确保默认用户存在。

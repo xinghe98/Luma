@@ -39,8 +39,8 @@ type SourceHealth struct {
 
 // MediaSource 定义 Scanner 访问媒体存储所需的只读能力。
 type MediaSource interface {
-	// Walk 遍历全部普通文件，任一目录错误都会终止整个扫描。
-	Walk(context.Context, func(FileEntry) error) error
+	// Walk 按文件名筛选普通文件；筛选器为 nil 时全部访问，目录错误会终止遍历。
+	Walk(context.Context, func(string) bool, func(FileEntry) error) error
 	// Open 以只读方式打开安全相对路径。
 	Open(context.Context, string) (ReadSeekCloser, error)
 	// Health 检查媒体源根目录是否可访问。

@@ -85,8 +85,8 @@ type LocalSource struct {
 	clock Clock
 }
 
-// Walk 遍历媒体源内的普通文件，并拒绝链接和 Reparse Point。
-func (s *LocalSource) Walk(ctx context.Context, visit func(FileEntry) error) error {
+// Walk 跳过链接与重解析点，仅为通过文件名筛选的普通文件读取身份；目录错误会终止扫描。
+func (s *LocalSource) Walk(ctx context.Context, accept func(string) bool, visit func(FileEntry) error) error {
 	return filepath.WalkDir(s.root, func(path string, entry os.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -110,7 +110,7 @@ func (s *LocalSource) Walk(ctx context.Context, visit func(FileEntry) error) err
 		if entry.IsDir() {
 			return nil
 		}
-		if !info.Mode().IsRegular() {
+		if !info.Mode().IsRegular() || (accept != nil && !accept(entry.Name())) {
 			return nil
 		}
 		resolved, err := platform.ValidateDescendant(s.root, path)

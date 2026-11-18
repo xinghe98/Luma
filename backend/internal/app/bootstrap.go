@@ -145,7 +145,7 @@ func (b *bootstrap) build(ctx context.Context) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建本地媒体源工厂: %w", err)
 	}
-	catalogSignal := jobs.NewCatalogSyncSignal()
+	catalogSignal := jobs.NewSignal()
 	metadataSignal := jobs.NewSignal()
 	workerGroup, scanSignal, probeSignal, err := b.buildWorkers(database, sourceRepository, scanRepository, localFactory, ids, clock, catalogSignal)
 	if err != nil {

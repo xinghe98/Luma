@@ -142,6 +142,23 @@ func TestCatalogRepositoryGroupsMoviesAndEpisodes(t *testing.T) {
 	if err != nil || !movieDetail.Favorite || movieDetail.FavoriteRevision != 1 {
 		t.Fatalf("movie favorite=%#v error=%v", movieDetail, err)
 	}
+	// 同一演职员在两部作品中分别缓存头像，批量回填时应保留作品归属。
+	if _, err := db.Exec(`UPDATE catalog_items SET credits_json='[{"provider_person_id":"actor"}]'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO catalog_credit_artwork(id,catalog_item_id,provider,provider_person_id,opaque_key,created_at_ms,updated_at_ms)
+		SELECT 'avatar_'||id,id,'test','actor','avatar',1,1 FROM catalog_items`); err != nil {
+		t.Fatal(err)
+	}
+	items, err = repository.List(ctx, domain.CatalogListRequest{Limit: 50}, "user_local")
+	if err != nil || len(items) != 2 {
+		t.Fatalf("批量查询结果 = %v, %v", items, err)
+	}
+	for _, item := range items {
+		if item.Favorite != (item.ID == movie.ID) || len(item.Credits) != 1 || item.Credits[0].ProfileArtworkID != "avatar_"+item.ID {
+			t.Fatalf("收藏或头像关联错误：%+v", item)
+		}
+	}
 	for name, statement := range map[string]string{
 		"disabled": `UPDATE sources SET enabled=0,status='disabled' WHERE id='movies'`,
 		"deleted":  `UPDATE sources SET enabled=1,status='online',deleted_at_ms=12345 WHERE id='movies'`,

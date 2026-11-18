@@ -39,19 +39,16 @@ func (s *LocalScanner) Scan(ctx context.Context, source storage.MediaSource, vis
 	if source == nil || visit == nil {
 		return fmt.Errorf("媒体源和扫描回调不能为空")
 	}
-	return source.Walk(ctx, func(entry storage.FileEntry) error {
-		// macOS 在非 Apple 文件系统上生成的 AppleDouble 辅助文件不是媒体内容。
-		if strings.HasPrefix(entry.Filename, "._") {
-			return nil
-		}
-		extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(entry.Filename)), ".")
-		mediaType, ok := s.extensions[extension]
-		if !ok {
-			return nil
-		}
+	mediaType := func(name string) string {
+		return s.extensions[strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")]
+	}
+	accept := func(name string) bool {
+		return !strings.HasPrefix(name, "._") && mediaType(name) != ""
+	}
+	return source.Walk(ctx, accept, func(entry storage.FileEntry) error {
 		return visit(domain.DiscoveredFile{
 			RelativePath: entry.RelativePath, Filename: entry.Filename,
-			MediaType: mediaType, Size: entry.Size,
+			MediaType: mediaType(entry.Filename), Size: entry.Size,
 			ModifiedAt: entry.ModifiedAt, CreatedAt: entry.CreatedAt, FileID: entry.FileID,
 		})
 	})

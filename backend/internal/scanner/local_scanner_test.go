@@ -20,10 +20,13 @@ type memorySource struct {
 }
 
 // Walk 依次访问全部内存文件条目。
-func (s memorySource) Walk(ctx context.Context, visit func(storage.FileEntry) error) error {
+func (s memorySource) Walk(ctx context.Context, accept func(string) bool, visit func(storage.FileEntry) error) error {
 	for _, entry := range s.entries {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if accept != nil && !accept(entry.Filename) {
+			continue
 		}
 		if err := visit(entry); err != nil {
 			return err

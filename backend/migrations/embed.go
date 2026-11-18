@@ -110,6 +110,11 @@ var MediaDeleteTombstone string
 //go:embed 013_catalog_metadata.sql
 var CatalogMetadata string
 
+// ScanMetadataMedia 保存扫描提交后待关联作品的视频清单。
+//
+//go:embed 024_scan_metadata_media.sql
+var ScanMetadataMedia string
+
 // CatalogDetail 保存作品版本、演职员头像与作品级收藏结构。
 //
 //go:embed 014_catalog_detail.sql

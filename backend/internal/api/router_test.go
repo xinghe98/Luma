@@ -96,6 +96,7 @@ func (fakeAuthenticationUseCase) Login(context.Context, string, string, string, 
 	return domain.IssuedSession{}, nil
 }
 func (fakeAuthenticationUseCase) Logout(context.Context, string) error { return nil }
+
 // fakeUploadUseCase 为 Router 测试提供空上传业务能力。
 type fakeUploadUseCase struct{}
 
@@ -103,7 +104,6 @@ type fakeUploadUseCase struct{}
 func (fakeUploadUseCase) Upload(context.Context, string, string, domain.UploadedImage) (domain.UploadResult, error) {
 	return domain.UploadResult{MediaID: "media_upload_test", Filename: "photo.jpg"}, nil
 }
-
 
 func (fakeCatalogUseCase) List(context.Context, domain.CatalogListRequest, string) ([]domain.CatalogItem, error) {
 	return []domain.CatalogItem{}, nil
@@ -296,7 +296,7 @@ func testRouter(t *testing.T, streamUseCase ...handler.StreamUseCase) http.Handl
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Health: health, System: system, Sources: sources, Scans: scans, Media: media, Stream: stream,
 		UserData: userData, Tags: tags, Catalog: catalogHandler, Access: accessHandler, Auth: authHandler,
-		Uploads: uploads,
+		Uploads:       uploads,
 		Authenticator: fakeSessionAuthenticator{},
 	})
 	if err != nil {

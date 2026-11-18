@@ -17,6 +17,36 @@ type fakeFileIdentifier struct{}
 // Identify 返回固定测试文件身份。
 func (fakeFileIdentifier) Identify(string) (string, error) { return "file:test", nil }
 
+type countingFileIdentifier struct{ names []string }
+
+// Identify 记录发生身份读取的文件名。
+func (f *countingFileIdentifier) Identify(path string) (string, error) {
+	f.names = append(f.names, filepath.Base(path))
+	return "file:test", nil
+}
+
+// TestLocalWalkFiltersBeforeIdentity 验证未入选的文件跳过身份读取，嵌套目录仍会遍历。
+func TestLocalWalkFiltersBeforeIdentity(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "season")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"video.mp4", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := &countingFileIdentifier{}
+	source := &LocalSource{root: root, identifiers: ids, clock: fakeStorageClock{}}
+	if err := source.Walk(context.Background(), func(name string) bool { return filepath.Ext(name) == ".mp4" }, func(FileEntry) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids.names) != 1 || ids.names[0] != "video.mp4" {
+		t.Fatalf("读取身份的文件 = %v", ids.names)
+	}
+}
+
 // fakeStorageClock 返回固定健康检查时间。
 type fakeStorageClock struct{}
 
@@ -45,7 +75,7 @@ func TestLocalSourceWalkAndOpenRemainInsideRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var entries []FileEntry
-	if err := source.Walk(context.Background(), func(entry FileEntry) error {
+	if err := source.Walk(context.Background(), nil, func(entry FileEntry) error {
 		entries = append(entries, entry)
 		return nil
 	}); err != nil {
@@ -82,7 +112,7 @@ func TestLocalSourceSkipsSymlinkEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 	count := 0
-	if err := source.Walk(context.Background(), func(FileEntry) error {
+	if err := source.Walk(context.Background(), nil, func(FileEntry) error {
 		count++
 		return nil
 	}); err != nil {
@@ -218,7 +248,7 @@ func TestLocalSourceWalkRecordsCreatedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	var entries []FileEntry
-	if err := source.Walk(context.Background(), func(entry FileEntry) error {
+	if err := source.Walk(context.Background(), nil, func(entry FileEntry) error {
 		entries = append(entries, entry)
 		return nil
 	}); err != nil {

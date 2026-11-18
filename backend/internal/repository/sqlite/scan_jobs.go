@@ -165,7 +165,7 @@ func (r *ScanRepository) HasActiveJob(ctx context.Context, sourceID string) (boo
 	return count > 0, nil
 }
 
-// CompleteJob 在一个事务中提交 missing、任务完成和媒体源扫描水位。
+// CompleteJob 在一个事务中保存扫描视频清单，并提交 missing、任务状态和媒体源扫描水位。
 func (r *ScanRepository) CompleteJob(ctx context.Context, jobID, sourceID string, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -186,6 +186,11 @@ func (r *ScanRepository) CompleteJob(ctx context.Context, jobID, sourceID string
 		now.UnixMilli(), now.UnixMilli(), sourceID, jobID)
 	if err != nil {
 		return fmt.Errorf("提交 missing 标记: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO scan_metadata_media(scan_job_id,media_id)
+        SELECT ?,id FROM media_items WHERE source_id=? AND last_seen_scan_id=? AND media_type='video' AND status<>'missing'`, jobID, sourceID, jobID)
+	if err != nil {
+		return fmt.Errorf("保存扫描视频清单: %w", err)
 	}
 	sidecars, err := tx.ExecContext(ctx, `UPDATE catalog_sidecars SET status='missing',updated_at_ms=?
 		WHERE source_id=? AND COALESCE(last_seen_scan_id,'')<>? AND status<>'missing'`,

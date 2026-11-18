@@ -551,7 +551,7 @@ func TestDeleteImageRecordHardDeletesAndCascades(t *testing.T) {
 		"media_items": "id", "media_assets": "media_id", "media_user_data": "media_id", "jobs": "entity_id",
 	} {
 		var count int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE `+column+` = 'img1'`).Scan(&count); err != nil {
+		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table + ` WHERE ` + column + ` = 'img1'`).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 0 {
