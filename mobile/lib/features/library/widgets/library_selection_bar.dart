@@ -1,10 +1,11 @@
-// 图片库批量选择操作栏：计数、删除进度、全选已加载、退出与错误提示。
-// 组件只负责呈现与回调，选择状态和删除流程由 LibraryPage 持有。
+// 照片批量选择悬浮操作栏：展示已选计数、删除进度、全选已加载、取消与失败提示。
+// 组件仅负责呈现与回调，选择状态和删除批次流程由 LibraryPage 持有。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
+import '../../../shared/ui/luma_ui.dart';
 
-/// 底部批量操作栏；[deleting] 时显示「删除中 x/y」进度并把退出替换为停止剩余批次。
+/// 底部悬浮批量操作胶囊栏；[deleting] 时切换为进度提示与停止按钮。
 class LibrarySelectionBar extends StatelessWidget {
   const LibrarySelectionBar({
     super.key,
@@ -20,7 +21,7 @@ class LibrarySelectionBar extends StatelessWidget {
 
   final int selectedCount;
 
-  /// 是否正在执行批量删除；为 true 时隐藏计数改用进度，按钮区只剩停止。
+  /// 是否正在执行批量删除；为 true 时隐藏计数改用进度，操作区只保留停止。
   final bool deleting;
 
   /// 本批次确认删除的总数；仅在 [deleting] 时使用。
@@ -32,85 +33,125 @@ class LibrarySelectionBar extends StatelessWidget {
   /// 全选当前已加载项。
   final VoidCallback onSelectAll;
 
-  /// 触发删除已选图片。
+  /// 触发删除已选照片。
   final VoidCallback onDelete;
 
   /// 普通态退出选择；删除中语义为「停止剩余批次」（当前请求完成即止）。
   final VoidCallback onCancelOrStop;
 
-  /// 最近一次批次的失败/提示信息；删除中不展示。
+  /// 最近一次批次的失败或提示信息；删除中不展示。
   final String? error;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final surfaces = context.lumaSurfaces;
+    final textTheme = theme.textTheme;
+
     return SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: LumaLayout.pagePaddingH,
-          vertical: LumaSpacing.xs,
+        padding: const EdgeInsets.fromLTRB(
+          LumaLayout.pagePaddingH,
+          LumaSpacing.xs,
+          LumaLayout.pagePaddingH,
+          LumaSpacing.sm,
         ),
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: LumaSpacing.sm,
-          runSpacing: LumaSpacing.xs,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (deleting) ...[
-                  const SizedBox(
-                    width: LumaIconSize.status,
-                    height: LumaIconSize.status,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: LumaSpacing.xs),
-                ],
-                Text(
-                  deleting
-                      ? '删除中 $deleteDone/$deleteTotal'
-                      : '已选 $selectedCount 项',
-                  style: textTheme.titleSmall,
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: LumaSpacing.xs,
-              runSpacing: LumaSpacing.xs,
-              children: [
-                if (!deleting) ...[
-                  TextButton.icon(
-                    onPressed: onSelectAll,
-                    icon: const Icon(Icons.select_all_rounded),
-                    label: const Text('全选已加载'),
-                  ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: scheme.error,
-                      foregroundColor: scheme.onError,
-                    ),
-                    onPressed: selectedCount == 0 ? null : onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    label: Text('删除($selectedCount)'),
-                  ),
-                ],
-                TextButton.icon(
-                  onPressed: onCancelOrStop,
-                  icon: Icon(
-                    deleting ? Icons.stop_rounded : Icons.close_rounded,
-                  ),
-                  label: Text(deleting ? '停止剩余' : '退出选择'),
-                ),
-              ],
-            ),
-            if (!deleting && error != null)
-              Text(
-                error!,
-                style: textTheme.bodySmall?.copyWith(color: scheme.error),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: LumaSurface(
+              key: const ValueKey('library-selection-bar'),
+              raised: true,
+              radius: LumaRadii.extraLarge,
+              elevation: LumaElevationLevel.float,
+              padding: const EdgeInsets.symmetric(
+                horizontal: LumaSpacing.md,
+                vertical: LumaSpacing.xs,
               ),
-          ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: LumaSpacing.sm,
+                    runSpacing: LumaSpacing.xxs,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (deleting) ...[
+                            SizedBox(
+                              width: LumaIconSize.status,
+                              height: LumaIconSize.status,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: surfaces.accent,
+                              ),
+                            ),
+                            const SizedBox(width: LumaSpacing.xs),
+                          ],
+                          Text(
+                            deleting
+                                ? '删除中 $deleteDone/$deleteTotal'
+                                : '已选 $selectedCount 项',
+                            style: textTheme.titleSmall?.copyWith(
+                              color: surfaces.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: LumaSpacing.xs,
+                        runSpacing: LumaSpacing.xxs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (!deleting) ...[
+                            LumaButton(
+                              label: '全选已加载',
+                              icon: Icons.select_all_rounded,
+                              variant: LumaButtonVariant.ghost,
+                              size: LumaButtonSize.small,
+                              onPressed: onSelectAll,
+                            ),
+                            LumaButton(
+                              label: '删除($selectedCount)',
+                              icon: Icons.delete_outline_rounded,
+                              variant: LumaButtonVariant.destructive,
+                              size: LumaButtonSize.small,
+                              onPressed: selectedCount == 0 ? null : onDelete,
+                            ),
+                          ],
+                          LumaButton(
+                            label: deleting ? '停止剩余' : '取消',
+                            icon: deleting
+                                ? Icons.stop_rounded
+                                : Icons.close_rounded,
+                            variant: deleting
+                                ? LumaButtonVariant.secondary
+                                : LumaButtonVariant.ghost,
+                            size: LumaButtonSize.small,
+                            onPressed: onCancelOrStop,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (!deleting && error != null) ...[
+                    const SizedBox(height: LumaSpacing.xxs),
+                    Text(
+                      error!,
+                      style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

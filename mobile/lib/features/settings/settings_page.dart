@@ -1,3 +1,5 @@
+// 设置页：普通端使用 720dp 限宽 LumaPage 与 LumaGroup 分组组织服务器、外观、媒体库、网络、访问与断开动作；
+// TV 端保持独立的 TvSettingsContent 分支，管理入口仅在普通端展示。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,20 +10,19 @@ import '../../app/app_router.dart';
 import '../../app/app_scope.dart';
 import '../../core/extensions.dart';
 import '../../core/theme.dart';
-import '../../shared/layout/adaptive_action_width.dart';
-import '../../shared/layout/constrained_page_list.dart';
-import '../../shared/layout/scroll_to_top_app_bar_title.dart';
+import '../../data/proxy/vmess_proxy_controller.dart';
+import '../../data/repositories/source_repository.dart';
 import '../../shared/states/skeleton.dart';
+import '../../shared/ui/luma_ui.dart';
 import 'dialogs/about_luma_dialog.dart';
 import 'dialogs/confirmation_dialog.dart';
 import 'dialogs/server_alias_dialog.dart';
 import 'widgets/server_settings_card.dart';
-import 'widgets/settings_group.dart';
-import 'widgets/theme_mode_button.dart';
 import 'widgets/tv_settings_content.dart';
-import '../../data/repositories/source_repository.dart';
 
+/// 应用设置主页面，承接服务器信息、外观切换、媒体扫描、管理子页入口与会话断开。
 class SettingsPage extends StatefulWidget {
+  /// 创建设置页。
   const SettingsPage({super.key});
 
   @override
@@ -35,6 +36,18 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _scrollToTop() {
+    if (!_scroll.hasClients || _scroll.offset <= 0) return;
+    final duration = LumaMotion.forContext(context, LumaMotion.normal);
+    if (duration == Duration.zero) {
+      _scroll.jumpTo(0);
+    } else {
+      unawaited(
+        _scroll.animateTo(0, duration: duration, curve: LumaMotion.standard),
+      );
+    }
   }
 
   @override
@@ -51,11 +64,19 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context, _) {
         final server = dependencies.session.server;
         if (server == null) {
-          return Scaffold(
-            appBar: AppBar(
-              title: ScrollToTopAppBarTitle(title: '设置', controller: _scroll),
+          return LumaPage(
+            width: LumaPageWidth.compact,
+            applyHorizontalPadding: false,
+            topBar: LumaTopBar.large(title: '设置', onScrollToTop: _scrollToTop),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: LumaLayout.settingsMaxWidth,
+                ),
+                child: const SettingsListSkeleton(items: 4),
+              ),
             ),
-            body: const SettingsListSkeleton(items: 4),
           );
         }
         // TV 裁剪管理功能：观看为主，媒体源/成员访问/扫描留在普通端。
@@ -71,163 +92,268 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           );
         }
+
+        final theme = Theme.of(context);
+        final surfaces = context.lumaSurfaces;
+        final proxy = dependencies.proxy;
+        final mediaCount = dependencies.media.catalogCount > 0
+            ? dependencies.media.catalogCount
+            : dependencies.media.items.length;
+        final networkLabel = proxy?.isActive == true
+            ? 'VMess · ${proxy!.profile?.displayName ?? '已启动'}'
+            : '直连';
         final canManageAccess =
             server.userRole == 'admin' &&
             server.capabilities.contains('users.manage') &&
             dependencies.sources != null;
         final canScan = server.can('scans.manage');
-        return Scaffold(
-          appBar: AppBar(
-            title: ScrollToTopAppBarTitle(title: '设置', controller: _scroll),
-            actions: [
-              ThemeModeButton(
-                value: settings.themeMode,
-                onChanged: settings.setThemeMode,
-              ),
-            ],
-          ),
-          body: ConstrainedPageList(
-            scrollKey: const PageStorageKey('settings-scroll'),
-            controller: _scroll,
-            padding: LumaLayout.pagePadding(top: LumaSpacing.xs),
-            children: [
-              SettingsGroup(
-                title: '服务器',
+
+        return LumaPage.slivers(
+          width: LumaPageWidth.compact,
+          scrollKey: const PageStorageKey('settings-scroll'),
+          controller: _scroll,
+          topBar: LumaTopBar.large(title: '设置', onScrollToTop: _scrollToTop),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ServerSettingsCard(
-                    server: server,
-                    settings: settings,
-                    mediaCount: dependencies.media.catalogCount > 0
-                        ? dependencies.media.catalogCount
-                        : dependencies.media.items.length,
-                    networkLabel: dependencies.proxy?.isActive == true
-                        ? '网络：VMess · '
-                              '${dependencies.proxy!.profile?.displayName ?? '已启动'}'
-                        : '网络：直连',
-                    onEditAlias: () => _editAlias(context),
+                  const SizedBox(height: LumaSpacing.xs),
+                  LumaGroup(
+                    title: '服务器',
+                    children: [
+                      ServerSettingsCard(
+                        server: server,
+                        mediaCount: mediaCount,
+                        onEditAlias: () => _editAlias(context),
+                      ),
+                      LumaTile(
+                        icon: Icons.info_outline_rounded,
+                        title: '关于此服务器',
+                        subtitle: networkLabel,
+                        showChevron: true,
+                        onTap: () => showServerInfoSheet(
+                          context,
+                          server: server,
+                          mediaCount: mediaCount,
+                          networkLabel: networkLabel,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              SettingsGroup(
-                title: '媒体库',
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.sync_rounded),
-                    title: Text(settings.scanStatusLabel),
-                    subtitle: Text(
-                      settings.scanStatusDetails,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: settings.isScanning
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                              const SizedBox(width: LumaSpacing.xs),
-                              Text(
-                                '${((settings.scanProgress ?? 0) * 100).round()}%',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          )
-                        : FilledButton.tonal(
-                            onPressed: canScan
-                                ? () => settings.startScan(
-                                    onComplete: () async {
-                                      dependencies.catalog.invalidateAll();
-                                      await dependencies.media.refresh();
-                                      if (!context.mounted) return;
-                                      context.showLumaSnack(
-                                        '扫描与影视资料匹配完成，发现 '
-                                        '${settings.scanDiscoveredCount} 个媒体文件',
-                                      );
-                                    },
-                                  )
-                                : null,
-                            child: Text(
-                              settings.scanError?.contains('中断') == true
-                                  ? '重新扫描'
-                                  : '手动扫描',
+                  const SizedBox(height: LumaSpacing.lg),
+                  LumaGroup(
+                    title: '外观',
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(LumaSpacing.sm),
+                        child: LumaSegmented<ThemeMode>(
+                          key: const ValueKey('settings-theme-segmented'),
+                          expanded: true,
+                          value: settings.themeMode,
+                          onChanged: settings.setThemeMode,
+                          options: const [
+                            LumaSegmentOption(
+                              value: ThemeMode.system,
+                              label: '跟随系统',
                             ),
-                          ),
+                            LumaSegmentOption(
+                              value: ThemeMode.light,
+                              label: '浅色',
+                            ),
+                            LumaSegmentOption(
+                              value: ThemeMode.dark,
+                              label: '深色',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  if (server.can('sources.manage') &&
-                      dependencies.sources is MutableSourceRepository)
-                    ListTile(
-                      leading: const Icon(Icons.folder_copy_outlined),
-                      title: const Text('媒体源'),
-                      subtitle: const Text('指定个人视频、图片、电影或电视剧目录'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () =>
-                          context.pushNamed<void>(AppRoute.librarySources),
-                    ),
-                ],
-              ),
-              if (canManageAccess)
-                SettingsGroup(
-                  title: '成员与访问',
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.manage_accounts_outlined),
-                      title: const Text('成员与访问管理'),
-                      subtitle: const Text('管理成员、媒体源授权和设备令牌'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () =>
-                          context.pushNamed<void>(AppRoute.accessManagement),
+                  const SizedBox(height: LumaSpacing.lg),
+                  LumaGroup(
+                    title: '媒体库',
+                    children: [
+                      LumaTile(
+                        icon: Icons.sync_rounded,
+                        iconAccent: settings.isScanning,
+                        title: settings.scanStatusLabel,
+                        subtitle: settings.scanStatusDetails,
+                        trailing: settings.isScanning
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: surfaces.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: LumaSpacing.xs),
+                                  Text(
+                                    '${((settings.scanProgress ?? 0) * 100).round()}%',
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(color: surfaces.accentText),
+                                  ),
+                                ],
+                              )
+                            : LumaButton(
+                                variant: LumaButtonVariant.secondary,
+                                size: LumaButtonSize.small,
+                                label:
+                                    settings.scanError?.contains('中断') == true
+                                    ? '重新扫描'
+                                    : '手动扫描',
+                                onPressed: canScan
+                                    ? () => settings.startScan(
+                                        onComplete: () async {
+                                          dependencies.catalog.invalidateAll();
+                                          await dependencies.media.refresh();
+                                          if (!context.mounted) return;
+                                          context.showLumaSnack(
+                                            '扫描与影视资料匹配完成，发现 '
+                                            '${settings.scanDiscoveredCount} 个媒体文件',
+                                          );
+                                        },
+                                      )
+                                    : null,
+                              ),
+                      ),
+                      if (server.can('sources.manage') &&
+                          dependencies.sources is MutableSourceRepository)
+                        LumaTile(
+                          icon: Icons.folder_copy_outlined,
+                          title: '媒体源',
+                          subtitle: '管理个人视频、照片、电影或电视剧目录',
+                          showChevron: true,
+                          onTap: () =>
+                              context.pushNamed<void>(AppRoute.librarySources),
+                        ),
+                    ],
+                  ),
+                  if (proxy != null) ...[
+                    const SizedBox(height: LumaSpacing.lg),
+                    LumaGroup(
+                      title: '网络',
+                      children: [
+                        LumaTile(
+                          icon: Icons.hub_outlined,
+                          iconAccent: proxy.isActive,
+                          title: '代理设置',
+                          subtitle: networkLabel,
+                          showChevron: true,
+                          onTap: () => _showProxyStatusSheet(context, proxy),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              SettingsGroup(
-                title: '存储与关于',
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.cached_rounded),
-                    title: const Text('缓存管理'),
-                    subtitle: Text(
-                      '${settings.cacheSizeMb.toStringAsFixed(0)} MB 缩略图缓存',
+                  if (canManageAccess) ...[
+                    const SizedBox(height: LumaSpacing.lg),
+                    LumaGroup(
+                      title: '成员与访问',
+                      children: [
+                        LumaTile(
+                          icon: Icons.manage_accounts_outlined,
+                          title: '成员与访问管理',
+                          subtitle: '管理成员、媒体源授权和设备令牌',
+                          showChevron: true,
+                          onTap: () => context.pushNamed<void>(
+                            AppRoute.accessManagement,
+                          ),
+                        ),
+                      ],
                     ),
-                    trailing: TextButton(
-                      onPressed: settings.cacheSizeMb == 0
-                          ? null
-                          : () => _clearCache(context),
-                      child: const Text('清理'),
-                    ),
+                  ],
+                  const SizedBox(height: LumaSpacing.lg),
+                  LumaGroup(
+                    title: '存储与关于',
+                    children: [
+                      LumaTile(
+                        icon: Icons.cached_rounded,
+                        title: '缓存管理',
+                        subtitle:
+                            '${settings.cacheSizeMb.toStringAsFixed(0)} MB 缩略图缓存',
+                        trailing: LumaButton(
+                          variant: LumaButtonVariant.ghost,
+                          size: LumaButtonSize.small,
+                          accentText: settings.cacheSizeMb > 0,
+                          label: '清理',
+                          onPressed: settings.cacheSizeMb == 0
+                              ? null
+                              : () => _clearCache(context),
+                        ),
+                      ),
+                      LumaTile(
+                        icon: Icons.info_outline_rounded,
+                        title: '关于${AppMetadata.displayName}',
+                        subtitle: '客户端版本 ${AppMetadata.version}',
+                        showChevron: true,
+                        onTap: () => showAboutLumaDialog(context),
+                      ),
+                    ],
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.info_outline_rounded),
-                    title: Text('关于${AppMetadata.displayName}'),
-                    subtitle: Text('客户端版本 ${AppMetadata.version}'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => showAboutLumaDialog(context),
+                  const SizedBox(height: LumaSpacing.xl),
+                  LumaGroup(
+                    children: [
+                      LumaTile(
+                        icon: Icons.logout_rounded,
+                        title: '断开服务器',
+                        destructive: true,
+                        onTap: () => _disconnect(context),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: LumaSpacing.xl),
-              AdaptiveActionWidth(
-                maxWidth: LumaLayout.shortActionMaxWidth,
-                child: OutlinedButton.icon(
-                  onPressed: () => _disconnect(context),
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('断开服务器'),
-                  // 只用错误色文字，描边保持中性，避免整块红框过于醒目。
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                    side: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       },
+    );
+  }
+
+  /// 查看当前会话的网络代理状态；连接期间遵循领域约束禁止直接切代理。
+  Future<void> _showProxyStatusSheet(
+    BuildContext context,
+    VmessProxyController proxy,
+  ) {
+    final profileName = proxy.profile?.displayName.trim();
+    final hasProfile = profileName != null && profileName.isNotEmpty;
+    final statusText = proxy.isActive
+        ? '运行中'
+        : hasProfile
+        ? '已保存，未启动'
+        : '未启用';
+    return showLumaSheet<void>(
+      context,
+      title: '代理设置',
+      builder: (_) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LumaKeyValueList(
+            elevation: LumaElevationLevel.flat,
+            entries: [
+              LumaKeyValueEntry(
+                label: '当前通道',
+                value: proxy.isActive ? 'VMess 代理' : '直连',
+              ),
+              LumaKeyValueEntry(
+                label: '已保存节点',
+                value: hasProfile ? profileName : '未配置',
+              ),
+              LumaKeyValueEntry(label: '代理状态', value: statusText),
+            ],
+          ),
+          const SizedBox(height: LumaSpacing.md),
+          const LumaBanner(
+            tone: LumaBannerTone.info,
+            title: '会话连接中不可切换代理',
+            message: '如需启停代理或更换节点，请先断开当前服务器，在连接页完成调整。',
+          ),
+        ],
+      ),
     );
   }
 

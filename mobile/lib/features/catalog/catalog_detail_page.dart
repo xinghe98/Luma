@@ -1,4 +1,4 @@
-// 作品详情页只负责路由首帧、资料刷新和收藏状态。
+// 作品详情页只负责路由首帧、资料刷新、顶栏返回/收藏与错误横幅状态。
 // 具体首屏与内容区由 widgets/ 下的组件承载，避免页面状态与展示结构互相耦合。
 import 'dart:async';
 
@@ -8,14 +8,19 @@ import 'package:flutter/services.dart';
 import '../../app/app_navigation.dart';
 import '../../app/app_scope.dart';
 import '../../app/route_transition.dart';
+import '../../core/theme.dart';
 import '../../data/models/api_catalog.dart';
 import '../../data/repositories/catalog_repository.dart';
 import '../../shared/interaction/tv_key_bindings.dart';
 import '../../shared/layout/tv_content_frame.dart';
 import '../../shared/states/error_state.dart';
 import '../../shared/states/skeleton.dart';
+import '../../shared/ui/luma_ui.dart';
 import 'catalog_store.dart';
 import 'widgets/catalog_detail_content.dart';
+
+/// 普通端详情页顶栏与内容区共用的最大宽度上限，确保返回按钮、海报与分区左缘对齐。
+const _detailContentMaxWidth = 1200.0;
 
 /// 展示电影或电视剧详情，并在可选的路由过渡结束后刷新完整资料。
 class CatalogDetailPage extends StatefulWidget {
@@ -236,116 +241,263 @@ class _CatalogDetailPageState extends State<CatalogDetailPage> {
         AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
     return DetailBackScope(
       builder: (onBack) {
-        final page = Scaffold(
-          backgroundColor: item == null || isTelevision
-              ? null
-              : Theme.of(context).colorScheme.surface,
-          // TV 焦点揭示以实际内容视口为边界，避免列表首行被工具栏遮住。
-          extendBodyBehindAppBar: item != null && !isTelevision,
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            leadingWidth: 64,
-            leading: Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: SizedBox.square(
-                  dimension: 48,
-                  child: IconButton.filled(
-                    key: const ValueKey('catalog-detail-back'),
-                    tooltip: '返回',
-                    onPressed: onBack,
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size.square(48),
-                      maximumSize: const Size.square(48),
-                      backgroundColor: isTelevision
-                          ? Theme.of(context).colorScheme.surfaceContainerHigh
-                          : Theme.of(context).colorScheme.surfaceContainerHigh
-                                .withValues(alpha: 0.9),
-                      foregroundColor: Theme.of(context).colorScheme.onSurface,
-                      shape: const CircleBorder(),
-                    ),
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
-                ),
-              ),
-            ),
-            title: item == null ? const Text('作品详情') : null,
-            backgroundColor: item == null ? null : Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            foregroundColor: item == null || isTelevision
-                ? null
-                : Theme.of(context).colorScheme.onSurface,
-            systemOverlayStyle: item == null || isTelevision
-                ? null
-                : Theme.of(context).brightness == Brightness.dark
-                ? SystemUiOverlayStyle.light
-                : SystemUiOverlayStyle.dark,
-            actions: [
-              if (item != null && !isTelevision)
-                IconButton(
-                  onPressed: _savingFavorite ? null : _toggleFavorite,
-                  tooltip: _favorite ? '取消收藏' : '收藏',
-                  icon: Icon(
-                    _favorite
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                  ),
-                ),
-            ],
-          ),
-          body: item == null
-              ? _error == null
-                    ? const DetailPageSkeleton(artworkAspectRatio: 16 / 9)
-                    : ErrorState(onRetry: _load)
-              : Stack(
-                  children: [
-                    CatalogDetailContent(
-                      item: item,
-                      heroTag: widget.heroTag,
-                      loadDetailArtwork: _loadDetailArtwork,
-                      favorite: _favorite,
-                      savingFavorite: _savingFavorite,
-                      onPlay: widget.onOpenMedia,
-                      onPlayFromStart: widget.onOpenMediaFromStart,
-                      onToggleFavorite: _toggleFavorite,
-                      television: isTelevision,
-                    ),
-                    if (_loading)
-                      const Align(
-                        alignment: Alignment.topCenter,
-                        child: LinearProgressIndicator(minHeight: 2),
-                      ),
-                    if (_error != null)
-                      Positioned(
-                        top: isTelevision
-                            ? 0
-                            : MediaQuery.paddingOf(context).top +
-                                  kToolbarHeight,
-                        left: 0,
-                        right: 0,
-                        child: MaterialBanner(
-                          content: const Text('作品资料刷新失败，当前仍显示上次内容。'),
-                          actions: [
-                            TextButton(
-                              onPressed: _load,
-                              child: const Text('重试'),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-        );
-        return isTelevision
-            ? TvKeyBindings(
-                child: TvContentFrame(
-                  backgroundColor: page.backgroundColor,
-                  child: page,
-                ),
-              )
-            : page;
+        if (isTelevision) {
+          return _buildTelevisionPage(context, item: item, onBack: onBack);
+        }
+        return _buildStandardPage(context, item: item, onBack: onBack);
       },
+    );
+  }
+
+  /// TV 详情页保留非覆盖顶栏，确保遥控揭示首行条目时不被顶部工具条遮挡。
+  Widget _buildTelevisionPage(
+    BuildContext context, {
+    required CatalogItem? item,
+    required VoidCallback onBack,
+  }) {
+    final theme = Theme.of(context);
+    final page = Scaffold(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              LumaSpacing.sm,
+              LumaSpacing.xs,
+              LumaSpacing.sm,
+              LumaSpacing.xs,
+            ),
+            child: Row(
+              children: [
+                LumaIconButton(
+                  key: const ValueKey('catalog-detail-back'),
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: '返回',
+                  size: 48,
+                  variant: LumaIconButtonVariant.surface,
+                  focusBorderWidth: LumaTvLayout.focusStroke,
+                  onPressed: onBack,
+                ),
+                if (item == null) ...[
+                  const SizedBox(width: LumaSpacing.md),
+                  Expanded(
+                    child: Text(
+                      '作品详情',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Expanded(
+            child: item == null
+                ? _error == null
+                      ? const DetailPageSkeleton(artworkAspectRatio: 16 / 9)
+                      : ErrorState(onRetry: _load)
+                : Stack(
+                    children: [
+                      CatalogDetailContent(
+                        item: item,
+                        heroTag: widget.heroTag,
+                        loadDetailArtwork: _loadDetailArtwork,
+                        favorite: _favorite,
+                        savingFavorite: _savingFavorite,
+                        onPlay: widget.onOpenMedia,
+                        onPlayFromStart: widget.onOpenMediaFromStart,
+                        onToggleFavorite: _toggleFavorite,
+                        television: true,
+                      ),
+                      if (_loading)
+                        const Align(
+                          alignment: Alignment.topCenter,
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                      if (_error != null)
+                        Positioned(
+                          top: LumaSpacing.xs,
+                          left: LumaLayout.pagePaddingH,
+                          right: LumaLayout.pagePaddingH,
+                          child: LumaBanner(
+                            tone: LumaBannerTone.error,
+                            title: '作品资料刷新失败，当前仍显示上次内容。',
+                            actionLabel: '重试',
+                            onAction: _load,
+                            focusBorderWidth: LumaTvLayout.focusStroke,
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+    return TvKeyBindings(
+      child: TvContentFrame(backgroundColor: page.backgroundColor, child: page),
+    );
+  }
+
+  /// 普通端详情页：无底色悬浮对称圆钮顶栏，深浅主题统一保持近白圆底与深色图标。
+  Widget _buildStandardPage(
+    BuildContext context, {
+    required CatalogItem? item,
+    required VoidCallback onBack,
+  }) {
+    final surfaces = context.lumaSurfaces;
+    final theme = Theme.of(context);
+    final overlayStyle = surfaces.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+
+    final backButton = LumaIconButton(
+      key: const ValueKey('catalog-detail-back'),
+      icon: Icons.arrow_back_rounded,
+      tooltip: '返回',
+      size: 48,
+      variant: LumaIconButtonVariant.floating,
+      onPressed: onBack,
+    );
+
+    if (item == null) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: Scaffold(
+          backgroundColor: surfaces.canvas,
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final sideInset = LumaPageMetrics.sideInset(
+                  constraints.maxWidth,
+                  maxWidth: _detailContentMaxWidth,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        sideInset,
+                        LumaSpacing.xs,
+                        sideInset,
+                        LumaSpacing.xs,
+                      ),
+                      child: Row(
+                        children: [
+                          backButton,
+                          Expanded(
+                            child: Text(
+                              '作品详情',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: surfaces.ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox.square(dimension: 48),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: _error == null
+                          ? const DetailPageSkeleton(artworkAspectRatio: 16 / 9)
+                          : ErrorState(onRetry: _load),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    final favoriteButton = LumaIconButton(
+      key: const ValueKey('catalog-detail-favorite'),
+      icon: _favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      tooltip: _favorite ? '取消收藏' : '收藏',
+      size: 48,
+      variant: LumaIconButtonVariant.floating,
+      selected: _favorite,
+      iconColor: _favorite ? LumaColors.lightError : null,
+      onPressed: _savingFavorite ? null : _toggleFavorite,
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: surfaces.canvas,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final sideInset = LumaPageMetrics.sideInset(
+              constraints.maxWidth,
+              maxWidth: _detailContentMaxWidth,
+            );
+            final topPadding = MediaQuery.paddingOf(context).top;
+            return Stack(
+              children: [
+                CatalogDetailContent(
+                  item: item,
+                  heroTag: widget.heroTag,
+                  loadDetailArtwork: _loadDetailArtwork,
+                  favorite: _favorite,
+                  savingFavorite: _savingFavorite,
+                  onPlay: widget.onOpenMedia,
+                  onPlayFromStart: widget.onOpenMediaFromStart,
+                  onToggleFavorite: _toggleFavorite,
+                  television: false,
+                ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        sideInset,
+                        LumaSpacing.xs,
+                        sideInset,
+                        LumaSpacing.xs,
+                      ),
+                      child: Row(
+                        children: [backButton, const Spacer(), favoriteButton],
+                      ),
+                    ),
+                  ),
+                ),
+                if (_loading)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(
+                      bottom: false,
+                      child: LinearProgressIndicator(
+                        minHeight: 2,
+                        color: surfaces.accent,
+                      ),
+                    ),
+                  ),
+                if (_error != null)
+                  Positioned(
+                    top: topPadding + 64,
+                    left: sideInset,
+                    right: sideInset,
+                    child: LumaBanner(
+                      tone: LumaBannerTone.error,
+                      title: '作品资料刷新失败，当前仍显示上次内容。',
+                      actionLabel: '重试',
+                      onAction: _load,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }

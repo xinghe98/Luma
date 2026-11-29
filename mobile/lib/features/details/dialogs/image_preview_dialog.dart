@@ -4,9 +4,12 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/app_scope.dart';
+import '../../../app/controllers/media_controller.dart';
 import '../../../app/route_transition.dart';
+import '../../../core/extensions.dart';
 import '../../../core/theme.dart';
 import '../../../data/api/api_exception.dart';
 import '../../../data/models/media_item.dart';
@@ -14,6 +17,9 @@ import '../../../shared/interaction/tv_key_bindings.dart';
 import '../../../shared/media/authenticated_media_image.dart';
 import '../../../shared/media/image_delete_dialog.dart';
 import '../../../shared/media/image_gallery_controller.dart';
+import '../../search/search_request.dart';
+import '../../shell/app_destination.dart';
+import '../widgets/image_info_sheet.dart';
 import '../widgets/image_preview_chrome.dart';
 import '../widgets/image_preview_navigation.dart';
 
@@ -91,6 +97,9 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
 
   /// 删除进行中：冻结切图、详情与返回，避免误删已切换的图片。
   bool _deleting = false;
+
+  /// 普通端内置信息面板打开期间防止重复弹出。
+  bool _infoSheetOpen = false;
 
   /// 删除网络请求进行中：chrome 上显示进度圈（确认框阶段不显示）。
   bool _deleteRequestActive = false;
@@ -347,19 +356,11 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
       setState(() => _deleteRequestActive = true);
       await media.deleteImage(target.id);
       if (!mounted || generation != media.sessionGeneration) return;
-      if (gallery == null) {
-        // 单图预览删除成功即结束；返回 null 表示没有后续详情动作。
-        await _closeAfterDelete();
-        return;
-      }
-      // 按确认时锁定的 id 移除，防止翻页落定后误删新当前图。
-      await gallery.removeById(target.id);
-      // 补页等待期间会话仍可能切换；同时校验目标确实已离开会话，
-      // 删除成功但会话移除失败时不继续展示已删图片。
-      if (!mounted || generation != media.sessionGeneration) return;
-      if (gallery.isEmpty || gallery.containsId(target.id)) {
-        await _closeAfterDelete();
-      }
+      await _handleDeletedTarget(
+        target.id,
+        media: media,
+        generation: generation,
+      );
     } on Object catch (error) {
       if (!mounted || generation != media.sessionGeneration) return;
       final message = error is ApiException ? error.message : '请检查连接或稍后重试';
@@ -371,6 +372,87 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
           _deleteRequestActive = false;
         });
       }
+    }
+  }
+
+  /// 删除成功后统一推进画廊或关闭单图/已删空预览，复用工具栏与信息面板删图链路。
+  Future<void> _handleDeletedTarget(
+    String targetId, {
+    required MediaController? media,
+    required int? generation,
+  }) async {
+    final gallery = _gallery;
+    if (gallery == null) {
+      await _closeAfterDelete();
+      return;
+    }
+    await gallery.removeById(targetId);
+    if (!mounted || (media != null && generation != media.sessionGeneration)) {
+      return;
+    }
+    if (gallery.isEmpty || gallery.containsId(targetId)) {
+      await _closeAfterDelete();
+    }
+  }
+
+  /// 普通端就地打开照片信息面板，关闭后停留在当前照片；
+  /// 若在面板内删除照片或点击标签，则同步推进画廊或关闭预览跳转搜索。
+  Future<void> _openInfoSheet() async {
+    final target = _displayedItem;
+    if (target == null || _deleting || _closing || _infoSheetOpen) return;
+    _infoSheetOpen = true;
+    final media = AppScope.maybeOf(context)?.media;
+    final generation = media?.sessionGeneration;
+    var deletedFromSheet = false;
+    String? pendingTagId;
+    String? pendingTagName;
+    try {
+      await showImageInfoSheet(
+        context,
+        item: target,
+        onDeleted: () => deletedFromSheet = true,
+        onTagTap: (tagId, tagName) {
+          pendingTagId = tagId;
+          pendingTagName = tagName;
+        },
+      );
+    } finally {
+      _infoSheetOpen = false;
+    }
+    if (!mounted) return;
+    if (pendingTagName != null) {
+      final scope = AppScope.maybeOf(context);
+      final router = GoRouter.maybeOf(context);
+      if (scope != null) {
+        scope.searchRequest.value = SearchRequest(
+          label: pendingTagName!,
+          tagId: (pendingTagId != null && pendingTagId!.isNotEmpty)
+              ? pendingTagId
+              : null,
+        );
+      }
+      await _close();
+      router?.goNamed(AppDestination.search.routeName);
+      return;
+    }
+    if (deletedFromSheet) {
+      if (media != null && generation != media.sessionGeneration) return;
+      await _handleDeletedTarget(
+        target.id,
+        media: media,
+        generation: generation,
+      );
+    }
+  }
+
+  Future<void> _toggleFavorite(MediaItem target) async {
+    final media = AppScope.maybeOf(context)?.media;
+    if (media == null || _deleting || _closing) return;
+    try {
+      await media.toggleFavorite(target.id);
+    } on Object catch (error) {
+      if (!mounted) return;
+      context.showLumaSnack('收藏失败：${presentUserError(error)}');
     }
   }
 
@@ -601,20 +683,28 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
         ? FadeTransition(
             opacity: CurvedAnimation(
               parent: routeAnimation,
-              curve: Curves.easeOutQuart,
-              reverseCurve: Curves.easeInCubic,
+              curve: LumaMotion.standard,
+              reverseCurve: LumaMotion.exit,
             ),
             child: image,
           )
         : image;
 
     final isTv = _isTelevision;
-    final chromeWidget = ImagePreviewChrome(
+    final media = AppScope.maybeOf(context)?.media;
+    Widget buildChrome(MediaItem liveItem) => ImagePreviewChrome(
       deleteError: _deleteError,
+      isFavorite: liveItem.isFavorite,
+      onFavorite: !isTv && media != null && !_deleting
+          ? () => unawaited(_toggleFavorite(liveItem))
+          : null,
       // 删除进行中禁用详情/关闭，防止请求结束后落到错误路由或图片。
+      // 非 TV 就地弹出信息面板保持画廊不退出；TV 沿用返回 openDetails 的独立详情流。
       onDetails: _deleting
           ? null
-          : () => unawaited(_close(ImagePreviewAction.openDetails)),
+          : (isTv
+                ? () => unawaited(_close(ImagePreviewAction.openDetails))
+                : () => unawaited(_openInfoSheet())),
       onClose: _deleting ? null : () => unawaited(_close()),
       onDelete: _deleting ? null : _requestDelete,
       deleteInProgress: _deleteRequestActive,
@@ -625,16 +715,24 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
       onReset: _resetZoom,
       toolbarFocusNode: _toolbarFocus,
     );
-    final chromeContent = routeAnimation == null
-        ? chromeWidget
-        : FadeTransition(
-            opacity: CurvedAnimation(
-              parent: routeAnimation,
-              curve: const Interval(0.45, 1, curve: Curves.easeOut),
-              reverseCurve: const Interval(0, 0.55, curve: Curves.easeIn),
-            ),
-            child: chromeWidget,
+    final Widget chromeWidget = media == null
+        ? buildChrome(item)
+        : ListenableBuilder(
+            listenable: media,
+            builder: (context, _) =>
+                buildChrome(media.findById(item.id) ?? item),
           );
+    // 顶部工具栏与底部画廊导航条共用同一段延迟渐显曲线，避免首帧硬跳。
+    final chromeOpacity = routeAnimation == null
+        ? null
+        : CurvedAnimation(
+            parent: routeAnimation,
+            curve: const Interval(0.45, 1, curve: Curves.easeOut),
+            reverseCurve: const Interval(0, 0.55, curve: Curves.easeIn),
+          );
+    final chromeContent = chromeOpacity == null
+        ? chromeWidget
+        : FadeTransition(opacity: chromeOpacity, child: chromeWidget);
     final chrome = Positioned(
       top: isTv ? null : 0,
       bottom: isTv ? size.height * 0.05 : null,
@@ -669,7 +767,12 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
             previousFocusNode: _prevFocus,
             nextFocusNode: _nextFocus,
           );
-    final navigation = navWidget == null
+    final navContent = navWidget == null
+        ? null
+        : chromeOpacity == null
+        ? navWidget
+        : FadeTransition(opacity: chromeOpacity, child: navWidget);
+    final navigation = navContent == null
         ? null
         : Positioned(
             left: isTv ? size.width * 0.05 : 0,
@@ -696,9 +799,9 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
                         }
                         return KeyEventResult.ignored;
                       },
-                      child: navWidget,
+                      child: navContent,
                     )
-                  : navWidget,
+                  : navContent,
             ),
           );
     final backdrop = ColoredBox(color: context.luma.playerInk);
@@ -768,8 +871,8 @@ class _ImagePreviewDialogState extends State<ImagePreviewDialog> {
                     FadeTransition(
                       opacity: CurvedAnimation(
                         parent: routeAnimation,
-                        curve: Curves.easeOutQuart,
-                        reverseCurve: Curves.easeInCubic,
+                        curve: LumaMotion.standard,
+                        reverseCurve: LumaMotion.exit,
                       ),
                       child: backdrop,
                     ),

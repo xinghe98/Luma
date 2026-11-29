@@ -53,7 +53,7 @@ class LumaFocusableSurface extends StatefulWidget {
   /// 为 false 时不在整张卡片上描边，子组件用 [LumaFocusMark] 只标出封面。
   final bool paintFocusBorder;
 
-  /// 为 false 时悬停与按下不给整块表面铺底色，交给封面用 [LumaCoverLift] 自行表达。
+  /// 为 false 时悬停与按下不给整块表面铺底色，由封面用 [LumaCoverLift] 响应悬停。
   final bool paintHoverFill;
 
   @override
@@ -151,7 +151,7 @@ class _LumaFocusableSurfaceState extends State<LumaFocusableSurface> {
         borderRadius: widget.borderRadius,
         child: LumaFocusMark(
           focused: _focused,
-          hovered: _hovered || _pressed,
+          hovered: _hovered,
           child: Padding(
             padding: widget.contentPadding.add(strokeGutter),
             child: widget.child,
@@ -184,7 +184,7 @@ class _LumaFocusableSurfaceState extends State<LumaFocusableSurface> {
       label: widget.label,
       child: AnimatedContainer(
         duration: LumaMotion.forContext(context, LumaMotion.fast),
-        curve: Curves.easeOutQuart,
+        curve: LumaMotion.standard,
         decoration: BoxDecoration(
           borderRadius: widget.borderRadius,
           color: fill,
@@ -210,7 +210,7 @@ class LumaFocusMark extends InheritedWidget {
 
   final bool focused;
 
-  /// 指针悬停或按下中；封面据此浮起，触摸端只在按下瞬间生效。
+  /// 指针悬停中；仅鼠标等悬停输入为 true，避免触控点击时封面先上浮再切页。
   final bool hovered;
 
   /// 最近一层可聚焦表面是否持有焦点；没有表面时视为未聚焦。
@@ -218,7 +218,7 @@ class LumaFocusMark extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<LumaFocusMark>()?.focused ??
       false;
 
-  /// 最近一层可聚焦表面是否处于悬停或按下；没有表面时为 false。
+  /// 最近一层可聚焦表面是否处于指针悬停；没有表面时为 false。
   static bool hoveredOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<LumaFocusMark>()?.hovered ??
       false;
@@ -228,8 +228,8 @@ class LumaFocusMark extends InheritedWidget {
       focused != oldWidget.focused || hovered != oldWidget.hovered;
 }
 
-/// 普通端封面的悬停反馈：整张封面轻微上浮并加柔和投影，标题不动、不加描边。
-/// 只改位移和阴影，不染色封面，浅色与深色图片上都同样克制。
+/// 普通端封面的悬停反馈：整张封面轻微上浮并淡入静态投影，标题不动、不加描边。
+/// 使用合成层位移和固定半径的缓存阴影层，避免每帧重算高斯模糊，浅色与深色图片上都同样克制。
 class LumaCoverLift extends StatelessWidget {
   const LumaCoverLift({
     super.key,
@@ -243,27 +243,44 @@ class LumaCoverLift extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lifted = LumaFocusMark.hoveredOf(context);
-    return AnimatedContainer(
-      duration: LumaMotion.forContext(context, LumaMotion.fast),
-      curve: Curves.easeOutQuart,
-      transform: Matrix4.translationValues(
-        0,
-        lifted ? -_coverLiftOffset : 0,
-        0,
-      ),
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: lifted
-            ? [
-                BoxShadow(
-                  color: LumaColors.shadow.withValues(alpha: 0.28),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
+    final duration = LumaMotion.forContext(context, LumaMotion.fast);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: lifted ? -_coverLiftOffset : 0.0),
+      duration: duration,
+      curve: LumaMotion.standard,
+      builder: (_, dy, animatedChild) =>
+          Transform.translate(offset: Offset(0, dy), child: animatedChild),
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                key: const ValueKey('cover-lift-shadow'),
+                opacity: lifted ? 1 : 0,
+                duration: duration,
+                curve: LumaMotion.standard,
+                child: RepaintBoundary(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: borderRadius,
+                      boxShadow: [
+                        BoxShadow(
+                          color: LumaColors.shadow.withValues(alpha: 0.28),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ]
-            : const [],
+              ),
+            ),
+          ),
+          child,
+        ],
       ),
-      child: child,
     );
   }
 }
@@ -271,6 +288,7 @@ class LumaCoverLift extends StatelessWidget {
 const _coverLiftOffset = 3.0;
 
 /// 只沿封面绘制电视焦点，标题留在描边外面，避免笔画切进文字。
+/// 光晕与描边层保持恒定几何并缓存为独立重绘边界，仅通过透明度显隐以消除方向键切换掉帧。
 class TvArtworkFocus extends StatelessWidget {
   const TvArtworkFocus({
     super.key,
@@ -285,34 +303,62 @@ class TvArtworkFocus extends StatelessWidget {
   Widget build(BuildContext context) {
     final focused = LumaFocusMark.focusedOf(context);
     final color = Theme.of(context).colorScheme.onSurface;
+    final duration = LumaMotion.forContext(context, LumaMotion.fast);
     const stroke = LumaTvLayout.focusStroke;
-    return AnimatedContainer(
-      duration: LumaMotion.forContext(context, LumaMotion.fast),
-      curve: Curves.easeOutQuart,
-      padding: const EdgeInsets.all(stroke),
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: focused
-            ? [
-                BoxShadow(
-                  color: color.withValues(alpha: 0.24),
-                  blurRadius: 16,
-                  spreadRadius: 1,
+    return Stack(
+      clipBehavior: Clip.none,
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              key: const ValueKey('tv-artwork-focus-glow'),
+              opacity: focused ? 1 : 0,
+              duration: duration,
+              curve: LumaMotion.standard,
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: borderRadius,
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.24),
+                        blurRadius: 16,
+                        spreadRadius: 1,
+                      ),
+                    ],
+                  ),
                 ),
-              ]
-            : null,
-      ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: borderRadius,
-        border: Border.all(
-          color: focused ? color : const Color(0x00000000),
-          width: stroke,
+              ),
+            ),
+          ),
         ),
-      ),
-      child: ClipRRect(
-        borderRadius: _insetRadius(borderRadius, stroke),
-        child: child,
-      ),
+        Padding(
+          padding: const EdgeInsets.all(stroke),
+          child: ClipRRect(
+            borderRadius: _insetRadius(borderRadius, stroke),
+            child: child,
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              key: const ValueKey('tv-artwork-focus-border'),
+              opacity: focused ? 1 : 0,
+              duration: duration,
+              curve: LumaMotion.standard,
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: borderRadius,
+                    border: Border.all(color: color, width: stroke),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

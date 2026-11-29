@@ -20,7 +20,6 @@ import 'package:luma/features/catalog/catalog_page.dart';
 import 'package:luma/features/details/media_detail_page.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/features/player/player_page.dart';
-import 'package:luma/shared/layout/section_header.dart';
 import 'package:luma/shared/media/media_card.dart';
 
 void main() {
@@ -60,7 +59,7 @@ void main() {
     );
 
     final harness = await _mountPhoneApp(tester);
-    await _openPersonalVideosCollection(tester);
+    await _openPersonalVideosCollection(tester, harness.router);
     expect(_location(harness.router), '/videos/personal');
 
     final libraryScroll = _libraryScroll(tester);
@@ -80,7 +79,7 @@ void main() {
     final searchCallsBeforePlay = harness.repository.searchPageCalls;
 
     // 从媒体详情点击播放按钮进入播放器，触发手机横屏与沉浸模式。
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.byKey(const ValueKey('detail-primary-action')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(_location(harness.router), '/player/${item.id}');
@@ -147,7 +146,7 @@ void main() {
     tester,
   ) async {
     final harness = await _mountPhoneApp(tester);
-    await _openPersonalVideosCollection(tester);
+    await _openPersonalVideosCollection(tester, harness.router);
 
     final libraryScroll = _libraryScroll(tester);
     libraryScroll.jumpTo(680);
@@ -180,7 +179,7 @@ void main() {
 
   testWidgets('播放器与详情退场动画期间的额外手势返回不会穿透把个人视频退回影视库', (tester) async {
     final harness = await _mountPhoneApp(tester);
-    await _openPersonalVideosCollection(tester);
+    await _openPersonalVideosCollection(tester, harness.router);
 
     final libraryScroll = _libraryScroll(tester);
     libraryScroll.jumpTo(640);
@@ -190,7 +189,7 @@ void main() {
     final item = tester.widget<MediaCard>(card).item;
     await tester.tap(card);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.byKey(const ValueKey('detail-primary-action')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(_location(harness.router), '/player/${item.id}');
@@ -240,25 +239,12 @@ ScrollController _libraryScroll(WidgetTester tester) => tester
     )
     .controller!;
 
-Future<void> _openPersonalVideosCollection(WidgetTester tester) async {
-  final heading = find.byWidgetPredicate(
-    (widget) => widget is SectionHeader && widget.title == '个人视频',
-  );
-  await tester.scrollUntilVisible(
-    heading,
-    250,
-    scrollable: find
-        .descendant(
-          of: find.byKey(const PageStorageKey('catalog-overview-scroll')),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
-  await tester.pumpAndSettle();
-  await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(of: heading, matching: find.byType(TextButton)),
-  );
+Future<void> _openPersonalVideosCollection(
+  WidgetTester tester,
+  GoRouter router,
+) async {
+  // 影视页普通端已改为页内分段，此处直接压入独立个人视频路由以验证跨路由手势返回栈。
+  unawaited(router.pushNamed(AppRoute.personalVideos));
   await tester.pumpAndSettle();
 }
 

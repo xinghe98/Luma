@@ -23,6 +23,7 @@ import 'package:luma/features/connection/widgets/vmess_proxy_control.dart';
 import 'package:luma/features/search/widgets/search_input.dart';
 import 'package:luma/features/shell/widgets/tv_field_gate.dart';
 import 'package:luma/shared/interaction/tv_key_bindings.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   for (final (name, key, brightness) in [
@@ -133,8 +134,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             tester
-                .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, '保存并启动'),
+                .widget<LumaButton>(
+                  find.widgetWithText(LumaButton, '保存并启动'),
                 )
                 .onPressed,
             isNull,
@@ -156,10 +157,13 @@ void main() {
           isFalse,
         );
         expect(tester.testTextInput.isVisible, isFalse);
-        final save = find.widgetWithText(FilledButton, '保存并启动');
+        final save = find.widgetWithText(LumaButton, '保存并启动');
         expect(save.hitTestable(), findsOneWidget);
-        expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(tester.widget<LumaButton>(save).onPressed, isNotNull);
+        expect(
+          find.byKey(const ValueKey('luma-sheet-dialog')),
+          findsOneWidget,
+        );
       } finally {
         // 桥的串行 Future 属于测试的假时钟；在测试体内清空，避免 tearDown 等待停滞。
         await tester.pumpWidget(const SizedBox.shrink());
@@ -227,16 +231,16 @@ void main() {
       addTearDown(dependencies.dispose);
       await _pumpConnection(tester, dependencies);
       await _fillConnection(tester);
-      final connect = find.widgetWithText(FilledButton, '立即连接');
+      final connect = find.widgetWithText(LumaButton, '立即连接');
       await tester.ensureVisible(connect);
-      tester.widget<FilledButton>(connect).focusNode!.requestFocus();
+      tester.widget<LumaButton>(connect).focusNode!.requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       // 必须先真正绘制禁用态，才能覆盖异步完成早于按钮重新启用的窗口。
       await tester.pump();
-      final loading = find.widgetWithText(FilledButton, '正在连接');
+      final loading = find.widgetWithText(LumaButton, '正在连接');
       expect(loading.hitTestable(), findsOneWidget);
-      expect(tester.widget<FilledButton>(loading).onPressed, isNull);
+      expect(tester.widget<LumaButton>(loading).onPressed, isNull);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(service.requests.length, 1);
 
@@ -245,10 +249,10 @@ void main() {
 
       expect(find.text(message), findsOneWidget);
       expect(connect.hitTestable(), findsOneWidget);
-      final button = tester.widget<FilledButton>(connect);
+      final button = tester.widget<LumaButton>(connect);
       expect(button.onPressed, isNotNull);
       expect(button.focusNode!.hasPrimaryFocus, isTrue);
-      expect(_text(tester, 'IP 地址'), '192.168.1.20');
+      expect(_text(tester, '服务器地址'), '192.168.1.20');
       expect(_text(tester, '端口'), '8096');
       expect(_text(tester, '用户名'), 'alice');
       expect(_text(tester, '密码'), 'retained-password');
@@ -272,21 +276,21 @@ void main() {
     expect(tester.testTextInput.isVisible, isFalse);
 
     await _heldConfirm(tester, LogicalKeyboardKey.select);
-    expect(_editing(tester, 'IP 地址'), isTrue);
+    expect(_editing(tester, '服务器地址'), isTrue);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(service.requests, isEmpty);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(_editing(tester, 'IP 地址'), isFalse);
+    expect(_editing(tester, '服务器地址'), isFalse);
     expect(tester.testTextInput.isVisible, isFalse);
     expect(find.byType(ConnectionPage), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(_editing(tester, 'IP 地址'), isTrue);
+    expect(_editing(tester, '服务器地址'), isTrue);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(_editing(tester, 'IP 地址'), isFalse);
+    expect(_editing(tester, '服务器地址'), isFalse);
     expect(find.byType(ConnectionPage), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
@@ -344,9 +348,9 @@ void main() {
       final dependencies = _dependencies(television: false, service: service);
       addTearDown(dependencies.dispose);
       await _pumpConnection(tester, dependencies, brightness: brightness);
-      await tester.tap(_field('IP 地址'));
+      await tester.tap(_field('服务器地址'));
       await tester.pumpAndSettle();
-      expect(_editing(tester, 'IP 地址'), isTrue);
+      expect(_editing(tester, '服务器地址'), isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
       await _fillConnection(tester);
       expect(find.byType(TvTextFieldGate), findsNothing);
@@ -359,7 +363,7 @@ void main() {
       expect(_text(tester, '密码'), 'retained-password');
       expect(
         tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '立即连接'))
+            .widget<LumaButton>(find.widgetWithText(LumaButton, '立即连接'))
             .onPressed,
         isNotNull,
       );
@@ -465,9 +469,17 @@ Future<void> _pumpConnection(
   await tester.pumpAndSettle();
 }
 
-Finder _field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
-);
+Finder _field(String label) {
+  final lumaField = find.byWidgetPredicate(
+    (widget) => widget is LumaTextField && widget.label == label,
+  );
+  if (lumaField.evaluate().isNotEmpty) {
+    return find.descendant(of: lumaField, matching: find.byType(TextField));
+  }
+  return find.byWidgetPredicate(
+    (widget) => widget is TextField && widget.decoration?.labelText == label,
+  );
+}
 
 String _text(WidgetTester tester, String label) =>
     tester.widget<TextField>(_field(label)).controller!.text;
@@ -477,7 +489,7 @@ bool _editing(WidgetTester tester, String label) =>
 
 Future<void> _fillConnection(WidgetTester tester) async {
   for (final (label, value) in [
-    ('IP 地址', '192.168.1.20'),
+    ('服务器地址', '192.168.1.20'),
     ('端口', '8096'),
     ('用户名', 'alice'),
     ('密码', 'retained-password'),

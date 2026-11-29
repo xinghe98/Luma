@@ -1,11 +1,13 @@
-// 上传页底部操作区：主操作自适应宽度，按钮随队列状态切换；
-// 不做全屏 spinner，上传中仅在条目与按钮上反馈进度。
+// 上传页底部悬浮操作栏：采用浮起圆角 LumaSurface 承载主次胶囊按钮，
+// 按队列状态切换选择、继续添加、开始上传、上传中、重试失败与完成动作。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
 import '../../../shared/layout/adaptive_action_width.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../image_upload_controller.dart';
 
+/// 悬浮在安全区之上的上传操作胶囊栏；宽屏限宽居中，窄屏大字号自动纵向重排。
 class UploadActionBar extends StatelessWidget {
   const UploadActionBar({
     super.key,
@@ -31,82 +33,143 @@ class UploadActionBar extends StatelessWidget {
     final uploading = controller.uploading;
     final hasItems = controller.selectedCount > 0;
     final hasPending = controller.hasPendingItems;
+    final pendingCount = controller.queue
+        .where((entry) => entry.status == ImageUploadStatus.pending)
+        .length;
     final hasRetryable = controller.hasRetryableFailure;
     final hasSuccess = controller.hasSuccessfulUpload;
     final invalidated = controller.sessionInvalidated;
 
-    Widget primary;
+    final bool showSecondary;
+    final Widget primary;
     if (invalidated) {
-      primary = FilledButton.icon(
+      showSecondary = false;
+      primary = const LumaButton(
+        label: '会话已切换',
+        icon: Icons.lock_outline_rounded,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
         onPressed: null,
-        icon: const Icon(Icons.lock_outline_rounded),
-        label: const Text('会话已切换'),
       );
     } else if (uploading) {
-      primary = FilledButton.icon(
+      showSecondary = hasItems;
+      primary = const LumaButton(
+        label: '上传中...',
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        loading: true,
+        expand: true,
         onPressed: null,
-        icon: const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-        label: const Text('正在上传'),
       );
     } else if (hasRetryable && !hasPending) {
-      primary = FilledButton.icon(
+      showSecondary = hasItems;
+      primary = LumaButton(
+        label: '重试失败',
+        icon: Icons.refresh_rounded,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
         onPressed: onRetry,
-        icon: const Icon(Icons.refresh_rounded),
-        label: const Text('重试失败项'),
       );
     } else if (hasPending) {
-      primary = FilledButton.icon(
+      showSecondary = hasItems;
+      primary = LumaButton(
+        label: '开始上传（$pendingCount）',
+        icon: Icons.cloud_upload_outlined,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
         onPressed: controller.selectedSourceId == null ? null : onStart,
-        icon: const Icon(Icons.cloud_upload_outlined),
-        label: const Text('开始上传'),
       );
     } else if (hasSuccess) {
-      primary = FilledButton.icon(
+      showSecondary = hasItems;
+      primary = LumaButton(
+        label: '完成',
+        icon: Icons.check_rounded,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
         onPressed: onDone,
-        icon: const Icon(Icons.check_rounded),
-        label: const Text('完成'),
       );
     } else {
-      primary = FilledButton.icon(
+      showSecondary = false;
+      primary = LumaButton(
+        label: '选择图片',
+        icon: Icons.add_photo_alternate_outlined,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
         onPressed: canPick ? onPick : null,
-        icon: const Icon(Icons.add_photo_alternate_outlined),
-        label: const Text('选择图片'),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        LumaLayout.pagePaddingH,
-        LumaSpacing.sm,
-        LumaLayout.pagePaddingH,
-        LumaSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+    final secondary = showSecondary
+        ? LumaButton(
+            label: '继续添加',
+            icon: Icons.add_rounded,
+            variant: LumaButtonVariant.secondary,
+            size: LumaButtonSize.large,
+            onPressed: canPick && !uploading ? onPick : null,
+          )
+        : null;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          LumaLayout.pagePaddingH,
+          LumaSpacing.xs,
+          LumaLayout.pagePaddingH,
+          LumaSpacing.sm,
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: AdaptiveActionWidth(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (hasItems && !uploading && !invalidated) ...[
-                OutlinedButton.icon(
-                  onPressed: canPick ? onPick : null,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('再选'),
-                ),
-                const SizedBox(width: LumaSpacing.sm),
-              ],
-              Flexible(child: primary),
-            ],
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: showSecondary ? 480 : 384),
+            child: LumaSurface(
+              key: const ValueKey('upload-action-bar'),
+              raised: true,
+              elevation: LumaElevationLevel.float,
+              radius: LumaRadii.extraLarge,
+              padding: const EdgeInsets.all(LumaSpacing.sm),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  if (secondary == null) {
+                    return AdaptiveActionWidth(maxWidth: 320, child: primary);
+                  }
+                  final scaledFont = MediaQuery.textScalerOf(context).scale(14);
+                  // 窄屏或大字号下纵向重排，保证两颗胶囊按钮文案完整不溢出。
+                  final stackVertically =
+                      constraints.maxWidth < 310 || scaledFont > 20;
+                  if (stackVertically) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        primary,
+                        const SizedBox(height: LumaSpacing.xs),
+                        LumaButton(
+                          label: '继续添加',
+                          icon: Icons.add_rounded,
+                          variant: LumaButtonVariant.secondary,
+                          size: LumaButtonSize.large,
+                          expand: true,
+                          onPressed: canPick && !uploading ? onPick : null,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      secondary,
+                      const SizedBox(width: LumaSpacing.sm),
+                      Expanded(child: primary),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),

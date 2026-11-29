@@ -1,27 +1,31 @@
+// 关于轻影弹层与 TV 开源许可页：普通端使用 showLumaSheet 呈现应用与字体/源码声明，
+// 开源许可入口在普通端沿用系统 showLicensePage，TV 端进入支持方向键滚动的独立许可页并在返回时恢复焦点。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../app/app_metadata.g.dart';
 import '../../../app/app_scope.dart';
 import '../../../core/theme.dart';
-import '../../../app/app_metadata.g.dart';
 import '../../../shared/branding/brand_mark.dart';
 import '../../../shared/interaction/tv_key_bindings.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../../details/widgets/tv_scrollable_detail_region.dart';
 
-/// 显示应用说明；关闭弹窗不会修改任何设置。
+/// 显示应用说明弹层；关闭弹层不会修改任何设置。
 void showAboutLumaDialog(BuildContext context) {
   final isTelevision =
       AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
-  showDialog<void>(
-    context: context,
-    animationStyle: AnimationStyle.noAnimation,
-    builder: (_) {
-      final dialog = _AboutLumaDialog(isTelevision: isTelevision);
-      return isTelevision ? TvKeyBindings(child: dialog) : dialog;
-    },
+  unawaited(
+    showLumaSheet<void>(
+      context,
+      desktopMaxWidth: 520,
+      television: isTelevision,
+      showCloseButton: false,
+      builder: (_) => _AboutLumaDialog(isTelevision: isTelevision),
+    ),
   );
 }
 
@@ -39,6 +43,9 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
   final FocusNode _licenseButtonFocus = FocusNode(
     debugLabel: 'about-license-button',
   );
+
+  double get _focusStroke =>
+      widget.isTelevision ? LumaTvLayout.focusStroke : 2;
 
   @override
   void dispose() {
@@ -60,103 +67,115 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
     }
   }
 
+  Widget _actionButton({
+    required String label,
+    required LumaButtonVariant variant,
+    required VoidCallback onPressed,
+    FocusNode? focusNode,
+    bool autofocus = false,
+  }) {
+    final button = LumaButton(
+      label: label,
+      variant: variant,
+      size: widget.isTelevision ? LumaButtonSize.large : LumaButtonSize.medium,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      focusBorderWidth: _focusStroke,
+      onPressed: onPressed,
+    );
+    if (!widget.isTelevision) return button;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: LumaTvLayout.controlMinHeight,
+      ),
+      child: button,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           '${AppMetadata.displayName}是一款连接家庭服务器的私有影像管理播放器。',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurface,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: surfaces.ink),
         ),
         const SizedBox(height: LumaSpacing.sm),
         Text(
           '媒体数据由已连接的${AppMetadata.displayName}服务器提供。',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: surfaces.muted),
         ),
         const SizedBox(height: LumaSpacing.sm),
         Text(
           '版本 ${AppMetadata.version} · ${AppMetadata.companyName}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
         if (AppMetadata.authorName.isNotEmpty) ...[
           const SizedBox(height: LumaSpacing.sm),
           Text(
             '作者：${AppMetadata.authorName}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
           ),
         ],
         const SizedBox(height: LumaSpacing.sm),
         Text(
           '界面字体采用 MiSans，版权归小米科技有限责任公司所有。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
         const SizedBox(height: LumaSpacing.sm),
         Text(
           'Xray-core v26.7.28 源码：'
           'https://github.com/XTLS/Xray-core/tree/v26.7.28',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
       ],
     );
-    return AlertDialog(
-      constraints: widget.isTelevision
-          ? const BoxConstraints(minWidth: 480, maxWidth: 640)
-          : null,
-      insetPadding: widget.isTelevision
-          ? const EdgeInsets.all(LumaSpacing.lg)
-          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      scrollable: true,
-      title: const BrandMark(variant: BrandMarkVariant.horizontal, height: 32),
-      // TV：说明文字放可聚焦滚动区域，方向键可滚动到边界后移出。
-      content: widget.isTelevision
-          ? TvScrollableDetailRegion(child: content)
-          : content,
-      actions: [
-        TextButton(
-          autofocus: widget.isTelevision,
-          style: widget.isTelevision
-              ? TextButton.styleFrom(
-                  minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-                )
-              : null,
-          focusNode: widget.isTelevision ? _licenseButtonFocus : null,
-          onPressed: () {
-            if (widget.isTelevision) {
-              unawaited(_openLicense());
-            } else {
-              showLicensePage(
-                context: context,
-                applicationName: AppMetadata.displayName,
-                applicationVersion: AppMetadata.version,
-                applicationLegalese: 'libXray v26.7.28 · Xray-core v26.7.28',
-              );
-            }
-          },
-          child: const Text('开源许可'),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: BrandMark(variant: BrandMarkVariant.horizontal, height: 32),
         ),
-        FilledButton(
-          style: widget.isTelevision
-              ? FilledButton.styleFrom(
-                  minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-                )
-              : null,
-          onPressed: () => Navigator.pop(context),
-          child: const Text('知道了'),
+        const SizedBox(height: LumaSpacing.md),
+        // TV：说明文字放可聚焦滚动区域，方向键可滚动到边界后移出。
+        widget.isTelevision ? TvScrollableDetailRegion(child: content) : content,
+        const SizedBox(height: LumaSpacing.lg),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: LumaSpacing.xs,
+          runSpacing: LumaSpacing.xs,
+          children: [
+            _actionButton(
+              label: '开源许可',
+              variant: LumaButtonVariant.ghost,
+              focusNode: widget.isTelevision ? _licenseButtonFocus : null,
+              autofocus: widget.isTelevision,
+              onPressed: () {
+                if (widget.isTelevision) {
+                  unawaited(_openLicense());
+                } else {
+                  showLicensePage(
+                    context: context,
+                    applicationName: AppMetadata.displayName,
+                    applicationVersion: AppMetadata.version,
+                    applicationLegalese:
+                        'libXray v26.7.28 · Xray-core v26.7.28',
+                  );
+                }
+              },
+            ),
+            _actionButton(
+              label: '知道了',
+              variant: LumaButtonVariant.primary,
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
         ),
       ],
     );
@@ -222,6 +241,7 @@ class _TvLicenseViewState extends State<_TvLicenseView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
     // 居中限宽：客厅电视上避免长文一行过宽难以阅读。
     final body = Center(
       child: ConstrainedBox(
@@ -234,16 +254,32 @@ class _TvLicenseViewState extends State<_TvLicenseView> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('开源许可', style: theme.textTheme.headlineSmall),
+                    child: Text(
+                      '开源许可',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: surfaces.ink,
+                      ),
+                    ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('关闭'),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: LumaTvLayout.controlMinHeight,
+                    ),
+                    child: LumaButton(
+                      label: '关闭',
+                      variant: LumaButtonVariant.ghost,
+                      size: LumaButtonSize.large,
+                      focusBorderWidth: LumaTvLayout.focusStroke,
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            SizedBox(
+              height: LumaStroke.hairline,
+              child: ColoredBox(color: surfaces.hairline),
+            ),
             Expanded(
               child: _TvLicenseScrollRegion(
                 controller: _scroll,
@@ -272,7 +308,9 @@ class _TvLicenseViewState extends State<_TvLicenseView> {
                             ),
                             child: Text(
                               row.text,
-                              style: theme.textTheme.titleSmall,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: surfaces.ink,
+                              ),
                             ),
                           );
                         }
@@ -288,7 +326,9 @@ class _TvLicenseViewState extends State<_TvLicenseView> {
                             textAlign: centered
                                 ? TextAlign.center
                                 : TextAlign.start,
-                            style: theme.textTheme.bodyMedium,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: surfaces.muted,
+                            ),
                           ),
                         );
                       },
@@ -303,6 +343,7 @@ class _TvLicenseViewState extends State<_TvLicenseView> {
     );
     // 本路由在壳层之外推入，需自带确认键映射；返回关闭由路由自身处理。
     return Scaffold(
+      backgroundColor: surfaces.canvas,
       body: SafeArea(child: TvKeyBindings(child: body)),
     );
   }

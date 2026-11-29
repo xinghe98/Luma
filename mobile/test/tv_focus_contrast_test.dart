@@ -1,10 +1,20 @@
 // 锁定 TV 焦点外观：主题色按钮靠填充明度区分落点，描边留在文字和封面外面。
-// 不启动设备配置或网络，只泵独立的主题和可聚焦表面。
+// 不访问网络，只泵独立的主题、可聚焦表面与脱网卡片组件。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma/app/app_dependencies.dart';
+import 'package:luma/app/app_device_profile.dart';
+import 'package:luma/app/app_scope.dart';
 import 'package:luma/core/theme.dart';
 import 'package:luma/core/theme/tv_theme.dart';
+import 'package:luma/data/mock/mock_connection_service.dart';
+import 'package:luma/data/mock/mock_media_repository.dart';
+import 'package:luma/data/models/api_catalog.dart';
+import 'package:luma/data/models/media_item.dart';
+import 'package:luma/data/models/media_types.dart';
+import 'package:luma/features/catalog/widgets/catalog_card.dart';
 import 'package:luma/shared/interaction/luma_focusable_surface.dart';
+import 'package:luma/shared/media/media_card.dart';
 
 void main() {
   testWidgets('TV 主题色按钮获焦后填充和文字一起翻色', (tester) async {
@@ -192,8 +202,28 @@ void main() {
         ),
       ),
     );
+    final glowFinder = find.byKey(const ValueKey('tv-artwork-focus-glow'));
+    final borderFinder = find.byKey(const ValueKey('tv-artwork-focus-border'));
+    final frameBefore = tester.getRect(find.byType(TvArtworkFocus));
+    final posterBefore = tester.getRect(find.byKey(const ValueKey('poster')));
+
+    // 失焦时静态光晕与描边层仅保持 0 透明度，几何样式恒定。
+    expect(tester.widget<AnimatedOpacity>(glowFinder).opacity, 0);
+    expect(tester.widget<AnimatedOpacity>(borderFinder).opacity, 0);
+    final glowBox = tester.widget<DecoratedBox>(
+      find.descendant(of: glowFinder, matching: find.byType(DecoratedBox)),
+    );
+    expect((glowBox.decoration as BoxDecoration).boxShadow, isNotEmpty);
+    final borderBox = tester.widget<DecoratedBox>(
+      find.descendant(of: borderFinder, matching: find.byType(DecoratedBox)),
+    );
+    expect((borderBox.decoration as BoxDecoration).border, isNotNull);
+
     node.requestFocus();
     await tester.pumpAndSettle();
+
+    expect(tester.widget<AnimatedOpacity>(glowFinder).opacity, 1);
+    expect(tester.widget<AnimatedOpacity>(borderFinder).opacity, 1);
 
     final surface = tester.getRect(find.byType(LumaFocusableSurface));
     final title = tester.getRect(find.text('第 1 集 · 会被白边挡住的标题'));
@@ -204,10 +234,144 @@ void main() {
 
     final poster = tester.getRect(find.byKey(const ValueKey('poster')));
     final frame = tester.getRect(find.byType(TvArtworkFocus));
+    expect(frame, frameBefore);
+    expect(poster, posterBefore);
     expect(poster.left, closeTo(frame.left + stroke, 0.5));
     expect(poster.top, closeTo(frame.top + stroke, 0.5));
     expect(poster.right, closeTo(frame.right - stroke, 0.5));
     expect(poster.bottom, closeTo(frame.bottom - stroke, 0.5));
+
+    node.unfocus();
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(glowFinder).opacity, 0);
+    expect(tester.widget<AnimatedOpacity>(borderFinder).opacity, 0);
+    expect(tester.getRect(find.byType(TvArtworkFocus)), frameBefore);
+    expect(tester.getRect(find.byKey(const ValueKey('poster'))), posterBefore);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV 卡片与作品卡内部不再嵌套多层 ClipRRect', (tester) async {
+    final dependencies = AppDependencies(
+      mediaRepository: MockMediaRepository(),
+      connectionService: MockConnectionService(),
+      deviceProfile: AppDeviceProfile.television,
+    );
+    addTearDown(dependencies.dispose);
+
+    final catalogItem = CatalogItem(
+      id: 'movie-1',
+      sourceId: 'src',
+      kind: CatalogKind.movie,
+      title: '测试电影',
+      year: 2026,
+      mediaCount: 1,
+      episodeCount: 0,
+      completedCount: 0,
+      playableMediaId: 'media-1',
+      thumbnailUrl: '',
+      posterUrl: '',
+      durationMs: 7200000,
+      resolution: '4K',
+      progressMs: 1800000,
+      completed: false,
+      updatedAt: DateTime.utc(2026),
+    );
+    final videoItem = MediaItem(
+      id: 'tv-video-1',
+      title: '电视端视频卡片',
+      type: MediaType.video,
+      duration: const Duration(minutes: 45),
+      resolution: '4K',
+      format: 'MKV',
+      fileSize: '',
+      directory: '',
+      tags: const [],
+      addedAt: DateTime.utc(2026),
+      artSeed: 0,
+      progress: 0.35,
+    );
+
+    await tester.pumpWidget(
+      AppScope(
+        dependencies: dependencies,
+        child: MaterialApp(
+          theme: applyTvTheme(LumaTheme.dark()),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: MediaCard(
+                      key: const ValueKey('tv-media-card'),
+                      item: videoItem,
+                      focusId: 'tv-video-1',
+                      focusBorderWidth: LumaTvLayout.focusStroke,
+                      onTap: _noop,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 180,
+                    height: 320,
+                    child: CatalogCard(
+                      key: const ValueKey('tv-catalog-card'),
+                      item: catalogItem,
+                      focusId: 'movie-1',
+                      heroTag: 'tv-movie-hero',
+                      focusBorderWidth: LumaTvLayout.focusStroke,
+                      onTap: _noop,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 180,
+                    height: 320,
+                    child: CatalogCard(
+                      key: const ValueKey('std-catalog-hero'),
+                      item: catalogItem,
+                      heroTag: 'std-movie-hero',
+                      onTap: _noop,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 180,
+                    height: 320,
+                    child: CatalogCard(
+                      key: const ValueKey('std-catalog-plain'),
+                      item: catalogItem,
+                      onTap: _noop,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    _expectNoNestedClipRRect(
+      tester,
+      find.byKey(const ValueKey('tv-media-card')),
+      expectedCount: 1,
+    );
+    _expectNoNestedClipRRect(
+      tester,
+      find.byKey(const ValueKey('tv-catalog-card')),
+      expectedCount: 1,
+    );
+    _expectNoNestedClipRRect(
+      tester,
+      find.byKey(const ValueKey('std-catalog-plain')),
+      expectedCount: 1,
+    );
+    // 普通端带 Hero 且带进度条时，海报和底边进度条各自独立单层裁剪，互不嵌套。
+    _expectNoNestedClipRRect(
+      tester,
+      find.byKey(const ValueKey('std-catalog-hero')),
+      expectedCount: 2,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -238,4 +402,27 @@ Material _material(WidgetTester tester, Finder button) {
   return tester.widget<Material>(
     find.descendant(of: button, matching: find.byType(Material)).first,
   );
+}
+
+/// 校验目标子树中不存在父子嵌套的 ClipRRect，并核对总数量。
+void _expectNoNestedClipRRect(
+  WidgetTester tester,
+  Finder root, {
+  required int expectedCount,
+}) {
+  final rootElement = tester.element(root);
+  final clips = find.descendant(of: root, matching: find.byType(ClipRRect));
+  expect(clips, findsNWidgets(expectedCount));
+  for (final element in clips.evaluate()) {
+    var hasClipAncestor = false;
+    element.visitAncestorElements((ancestor) {
+      if (identical(ancestor, rootElement)) return false;
+      if (ancestor.widget is ClipRRect) {
+        hasClipAncestor = true;
+        return false;
+      }
+      return true;
+    });
+    expect(hasClipAncestor, isFalse);
+  }
 }

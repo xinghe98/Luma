@@ -1,53 +1,39 @@
-// 设置分组容器：标题下方一张 SurfaceCard 装多行设置项，行间用分隔线连接。
-// 自身无状态，分组顺序由页面决定。
+// 设置分组容器：基于 LumaGroup 的轻量兼容包装，统一为多行设置项提供圆角表面与缩进细线。
+// 自身无状态，分组顺序与标题文案由调用方页面决定。
 import 'package:flutter/material.dart';
 
-import '../../../core/theme.dart';
-import '../../../shared/layout/surface_card.dart';
+import '../../../shared/ui/luma_ui.dart';
 
-/// 卡片内分隔线的起始缩进，对齐 ListTile 标题起点。
-const double _leadingInset = 56;
-
-/// 一组设置项的标题加卡片容器，相邻项之间自动插入分隔线。
+/// 一组设置项的标题加分组表面容器，内部委托 [LumaGroup] 渲染行间细线与槽位圆角。
 class SettingsGroup extends StatelessWidget {
-  const SettingsGroup({super.key, required this.title, required this.children});
+  /// 创建设置分组容器。
+  const SettingsGroup({
+    super.key,
+    required this.title,
+    required this.children,
+    this.footer,
+    this.dividerIndent = 68,
+  });
 
+  /// 分组上方柔和标题。
   final String title;
+
+  /// 组内设置行组件列表。
   final List<Widget> children;
+
+  /// 可选分组下方辅助说明。
+  final String? footer;
+
+  /// 行间缩进细线起点，默认对齐标准图标井右侧。
+  final double dividerIndent;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            LumaSpacing.md,
-            LumaSpacing.lg,
-            LumaSpacing.md,
-            LumaSpacing.xs,
-          ),
-          child: Text(
-            title,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        SurfaceCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0) const Divider(height: 1, indent: _leadingInset),
-                children[i],
-              ],
-            ],
-          ),
-        ),
-      ],
+    return LumaGroup(
+      title: title,
+      footer: footer,
+      dividerIndent: dividerIndent,
+      children: children,
     );
   }
 }

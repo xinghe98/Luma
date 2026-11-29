@@ -27,6 +27,7 @@ import 'package:luma/features/details/media_detail_page.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/shared/layout/section_header.dart';
 import 'package:luma/shared/media/media_card.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 const _viewports = [
   (name: '手机', size: Size(390, 844), television: false),
@@ -56,12 +57,21 @@ void main() {
                     : _DetailState.ready,
               );
               final heading = kind == CatalogKind.movie ? '电影' : '电视剧';
-              await _showSection(tester, heading);
+              await _showSection(
+                tester,
+                heading,
+                television: viewport.television,
+              );
               if (collection) {
-                await _openAll(tester, heading);
+                await _openAll(
+                  tester,
+                  heading,
+                  television: viewport.television,
+                );
               }
+              final pushesCollection = collection && viewport.television;
               final source = find.byType(
-                collection ? CatalogCollectionPage : CatalogPage,
+                pushesCollection ? CatalogCollectionPage : CatalogPage,
               );
               final sourceState = tester.state(source);
               final scroll = _scroll(tester, source);
@@ -113,7 +123,7 @@ void main() {
               await _back(tester, back, catalog: true);
               expect(
                 _location(harness.router),
-                collection
+                pushesCollection
                     ? '/videos/${kind == CatalogKind.movie ? 'movies' : 'series'}'
                     : '/videos',
               );
@@ -141,9 +151,14 @@ void main() {
                 ? _DetailState.error
                 : _DetailState.ready,
           );
-          await _showSection(tester, '个人视频');
-          if (collection) await _openAll(tester, '个人视频');
-          final source = find.byType(collection ? LibraryPage : CatalogPage);
+          await _showSection(tester, '个人视频', television: viewport.television);
+          if (collection) {
+            await _openAll(tester, '个人视频', television: viewport.television);
+          }
+          final pushesCollection = collection && viewport.television;
+          final source = find.byType(
+            pushesCollection ? LibraryPage : CatalogPage,
+          );
           final sourceState = tester.state(source);
           final scroll = _scroll(tester, source);
           if (collection) {
@@ -175,7 +190,7 @@ void main() {
           await _back(tester, back, catalog: false);
           expect(
             _location(harness.router),
-            collection ? '/videos/personal' : '/videos',
+            pushesCollection ? '/videos/personal' : '/videos',
           );
           expect(tester.state(source), same(sourceState));
           expect(scroll.offset, closeTo(offset, 0.5));
@@ -226,7 +241,7 @@ void main() {
       size: const Size(1280, 720),
       television: true,
     );
-    await _openAll(tester, '电影');
+    await _openAll(tester, '电影', television: true);
     final card = find.byType(CatalogCard).hitTestable().first;
     await _focusCard(tester, card);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -258,7 +273,7 @@ void main() {
         size: const Size(390, 844),
         television: false,
       );
-      await _showSection(tester, catalog ? '电影' : '个人视频');
+      await _showSection(tester, catalog ? '电影' : '个人视频', television: false);
       final card = find
           .byType(catalog ? CatalogCard : MediaCard)
           .hitTestable()
@@ -286,13 +301,21 @@ ScrollController _scroll(WidgetTester tester, Finder source) => tester
     )
     .controller!;
 
-Finder _heading(String title) => find.byWidgetPredicate(
-  (widget) => widget is SectionHeader && widget.title == title,
-);
+Finder _heading(String title, {required bool television}) => television
+    ? find.byWidgetPredicate(
+        (widget) => widget is SectionHeader && widget.title == title,
+      )
+    : find.byWidgetPredicate(
+        (widget) => widget is LumaSection && widget.title == title,
+      );
 
-Future<void> _showSection(WidgetTester tester, String title) async {
+Future<void> _showSection(
+  WidgetTester tester,
+  String title, {
+  required bool television,
+}) async {
   await tester.scrollUntilVisible(
-    _heading(title),
+    _heading(title, television: television),
     250,
     scrollable: find
         .descendant(
@@ -306,11 +329,15 @@ Future<void> _showSection(WidgetTester tester, String title) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openAll(WidgetTester tester, String title) async {
-  await _showSection(tester, title);
+Future<void> _openAll(
+  WidgetTester tester,
+  String title, {
+  required bool television,
+}) async {
+  await _showSection(tester, title, television: television);
   final button = find.descendant(
-    of: _heading(title),
-    matching: find.byType(TextButton),
+    of: _heading(title, television: television),
+    matching: television ? find.byType(TextButton) : find.text('全部'),
   );
   await tester.tap(button);
   await tester.pumpAndSettle();
@@ -340,7 +367,7 @@ Future<void> _back(
       await tester.tap(
         catalog
             ? find.byKey(const ValueKey('catalog-detail-back'))
-            : find.byType(BackButton),
+            : find.byIcon(Icons.arrow_back_rounded),
       );
     case _Back.system:
       await tester.binding.handlePopRoute();

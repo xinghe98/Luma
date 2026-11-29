@@ -1,6 +1,6 @@
-// 图片库批量选择删除的控件测试：覆盖触控与键盘路径、部分失败保留、
+// 照片页批量选择删除的控件测试：覆盖触控与键盘路径、长按进多选、部分失败保留、
 // 取消/Back/Escape 退出选择、删除中停止剩余批次；布局在多个尺寸/文本
-// 缩放/浅深主题与含上传入口的最窄工具栏下无溢出；另附 TV 分支选择回归。
+// 缩放/浅深主题与含上传入口的最窄顶栏下无溢出；另附 TV 分支选择回归。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -17,6 +17,7 @@ import 'package:luma/data/models/media_types.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/shared/interaction/tv_key_bindings.dart';
 import 'package:luma/shared/media/media_selection_marker.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 const _sizes = [
   Size(320, 700), // 最窄约束
@@ -137,7 +138,7 @@ void main() {
             addTearDown(dependencies.dispose);
             await tester.pumpWidget(_app(dependencies, brightness: brightness));
             await tester.pumpAndSettle();
-            final select = find.byTooltip('选择图片');
+            final select = find.byTooltip('选择照片');
             expect(select, findsOneWidget);
             expect(tester.getRect(select).right, lessThanOrEqualTo(size.width));
             await tester.tap(select);
@@ -147,9 +148,9 @@ void main() {
             await tester.pump();
             expect(find.text('已选 1 项'), findsOneWidget);
             expect(find.text('删除(1)'), findsOneWidget);
-            await tester.tap(find.byTooltip('退出选择'));
+            await tester.tap(find.byTooltip('取消选择'));
             await tester.pump();
-            expect(find.byTooltip('选择图片'), findsOneWidget);
+            expect(find.byTooltip('选择照片'), findsOneWidget);
             expect(tester.takeException(), isNull);
           },
         );
@@ -157,10 +158,10 @@ void main() {
     }
   }
 
-  // 含上传入口的最窄工具栏：上传+选择+搜索+收藏+排序 5 个操作在 320px 下不溢出。
+  // 含上传入口的最窄顶栏与贴顶筛选栏：顶栏仅保留上传与选择两颗圆钮，320px 下无溢出。
   for (final scale in _scales) {
     for (final brightness in Brightness.values) {
-      testWidgets('含上传的工具栏 320px @${scale}x ${brightness.name}', (
+      testWidgets('含上传的顶栏与筛选栏 320px @${scale}x ${brightness.name}', (
         tester,
       ) async {
         _setSurface(tester, const Size(320, 700));
@@ -177,14 +178,15 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final tooltip in ['上传图片', '选择图片', '搜索', '更多操作']) {
+        for (final tooltip in ['上传图片', '选择照片']) {
           final finder = find.byTooltip(tooltip);
           expect(finder, findsOneWidget, reason: '$tooltip 应存在');
           final rect = tester.getRect(finder);
           expect(rect.right, lessThanOrEqualTo(320), reason: '$tooltip 不应溢出');
           expect(rect.left, greaterThanOrEqualTo(0));
         }
-        // 次要操作收进溢出菜单后，320px + 任意缩放都不允许布局异常。
+        expect(find.byTooltip('更多操作'), findsNothing);
+        expect(find.byType(LumaSegmented<bool>), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -200,7 +202,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('image-0')), findsOneWidget);
 
-      await tester.tap(find.byTooltip('选择图片'));
+      await tester.tap(find.byTooltip('选择照片'));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('image-0')));
       await tester.tap(find.byKey(const ValueKey('image-2')));
@@ -222,7 +224,7 @@ void main() {
       expect(find.byKey(const ValueKey('image-0')), findsNothing);
       expect(find.byKey(const ValueKey('image-2')), findsNothing);
       expect(find.byKey(const ValueKey('image-1')), findsOneWidget);
-      expect(find.byTooltip('选择图片'), findsOneWidget);
+      expect(find.byTooltip('选择照片'), findsOneWidget);
       expect(repository.deletedIds, ['image-0', 'image-2']);
       expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
       expect(tester.takeException(), isNull);
@@ -236,13 +238,18 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('image-1')));
     await tester.pump();
     await tester.tap(find.text('删除(1)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('取消'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('luma-sheet-bottom')),
+        matching: find.text('取消'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(repository.deletedIds, isEmpty);
     expect(find.text('已选 1 项'), findsOneWidget);
@@ -257,7 +264,7 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('image-0')));
     await tester.tap(find.byKey(const ValueKey('image-1')));
@@ -284,7 +291,7 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     // 用「全选已加载」一次选 12 项：避免依赖瀑布流懒构建的逐项点击。
     await tester.tap(find.text('全选已加载'));
@@ -314,7 +321,7 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     // 用「全选已加载」一次选 12 项。
     await tester.tap(find.text('全选已加载'));
@@ -325,8 +332,8 @@ void main() {
     await tester.tap(find.text('永久删除'));
     await tester.pump();
     expect(find.text('删除中 0/12'), findsOneWidget);
-    // AppBar 退出按钮删除中解释为停止剩余批次，不清空也不退出。
-    await tester.tap(find.byTooltip('退出选择'));
+    // 顶栏取消选择按钮删除中解释为停止剩余批次，不清空也不退出。
+    await tester.tap(find.byTooltip('取消选择'));
     await tester.pump();
     expect(find.text('删除中 0/12'), findsOneWidget);
     // 删除中点击卡片不改勾选：进度与选中集合都不应变化。
@@ -345,15 +352,15 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     await tester.tap(find.text('全选已加载'));
     await tester.pump();
     // fixtures 共 12 张图片，全部已加载时应一次选中 12 项。
     expect(find.text('已选 12 项'), findsOneWidget);
-    await tester.tap(find.byTooltip('退出选择'));
+    await tester.tap(find.byTooltip('取消选择'));
     await tester.pump();
-    expect(find.byTooltip('选择图片'), findsOneWidget);
+    expect(find.byTooltip('选择照片'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -365,12 +372,12 @@ void main() {
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
 
-    // Tab 找到「选择图片」入口后按 Enter 进入选择态。
+    // Tab 找到「选择照片」入口后按 Enter 进入选择态。
     var focused = false;
     for (var step = 0; step < 12 && !focused; step++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      focused = _focusedOnTooltip('选择图片');
+      focused = _focusedOnTooltip('选择照片');
     }
     expect(focused, isTrue, reason: '选择操作必须可通过 Tab 到达');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -393,7 +400,7 @@ void main() {
     await tester.pump();
     expect(find.text('已选 1 项'), findsOneWidget);
 
-    // 删除按钮在操作栏中：从卡片用焦点顺序向前迁移，直到落在
+    // 删除按钮在悬浮操作栏中：从卡片用焦点顺序向前迁移，直到落在
     // 包含「删除(1)」文案的按钮上，按 Enter 弹出确认框。
     var deleteFocused = false;
     for (var step = 0; step < 32 && !deleteFocused; step++) {
@@ -418,7 +425,7 @@ void main() {
     expect(find.text('已选 1 项'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    expect(find.byTooltip('选择图片'), findsOneWidget);
+    expect(find.byTooltip('选择照片'), findsOneWidget);
     expect(repository.deletedIds, isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -494,7 +501,7 @@ void main() {
     addTearDown(dependencies.dispose);
     await tester.pumpWidget(_app(dependencies));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('选择图片'));
+    await tester.tap(find.byTooltip('选择照片'));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('image-0')));
     await tester.tap(find.byKey(const ValueKey('image-1')));

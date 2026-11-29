@@ -23,6 +23,7 @@ import 'package:luma/main.dart';
 import 'package:luma/shared/interaction/luma_focusable_surface.dart';
 import 'package:luma/shared/interaction/tv_focus_collection.dart';
 import 'package:luma/shared/interaction/tv_key_bindings.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   for (final destination in [
@@ -330,7 +331,7 @@ void main() {
       final address = tester.widget<TextField>(
         find.byWidgetPredicate(
           (widget) =>
-              widget is TextField && widget.decoration?.labelText == 'IP 地址',
+              widget is TextField && widget.decoration?.labelText == '服务器地址',
         ),
       );
       expect(address.focusNode!.hasPrimaryFocus, isTrue);
@@ -352,9 +353,11 @@ void main() {
       await tester.pumpWidget(LumaApp(dependencies: dependencies));
       await tester.pump(const Duration(milliseconds: 2700));
       await tester.pumpAndSettle();
-      final address = find.byWidgetPredicate(
-        (widget) =>
-            widget is TextField && widget.decoration?.labelText == 'IP 地址',
+      final address = find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) => widget is LumaTextField && widget.label == '服务器地址',
+        ),
+        matching: find.byType(TextField),
       );
       await tester.tap(address);
       await tester.pumpAndSettle();

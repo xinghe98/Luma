@@ -1,11 +1,13 @@
-import 'dart:math' as math;
-
+// 跨端搜索输入框：基于 LumaTextField 胶囊形态，支持响应式清除按钮与 TV 闸门浏览聚焦描边。
+// 与 LumaTextField、LumaIconButton 及 TvTextFieldGate 协作，不持有查询业务状态。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
+import '../../../shared/ui/luma_ui.dart';
 
-/// 跨端搜索输入框；TV 闸门控制编辑焦点，页面提供独立提交与清空操作。
+/// 跨端胶囊搜索输入框；TV 端由外层闸门控制编辑焦点，普通端可直接点按输入与清除。
 class SearchInput extends StatelessWidget {
+  /// 创建搜索输入框；[clearTooltip] 默认「清除」，页面可按语境覆写（如「清除搜索」）。
   const SearchInput({
     super.key,
     required this.textController,
@@ -16,6 +18,8 @@ class SearchInput extends StatelessWidget {
     this.autofocus = false,
     this.television = false,
     this.remoteLayout = false,
+    this.hintText = '搜索标题、标签或格式',
+    this.clearTooltip = '清除',
   });
 
   final TextEditingController textController;
@@ -25,83 +29,68 @@ class SearchInput extends StatelessWidget {
   final FocusNode? focusNode;
   final bool autofocus;
 
-  /// TV 外层闸门持浏览焦点时为 true，用主色描边提示可进入编辑。
+  /// TV 外层闸门持浏览焦点时为 true，以晨光琥珀描边提示可按确定进入编辑。
   final bool television;
 
-  /// 使用遥控输入尺寸和 IME 搜索键，清空入口由 TV 页面承接。
+  /// 使用遥控输入尺寸（64dp），清空操作交由 TV 页面工具栏统一承接。
   final bool remoteLayout;
 
-  /// 构建文字显式垂直居中的单行搜索框，并在无障碍大字号下随字高自然增高。
+  /// 空内容时的占位文案。
+  final String hintText;
+
+  /// 清除按钮的无障碍语义与悬停提示文案。
+  final String clearTooltip;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final searchTheme = SearchBarTheme.of(context);
-    final states = <WidgetState>{};
-    final effectiveStyle =
-        searchTheme.textStyle?.resolve(states) ?? theme.textTheme.bodyLarge;
-    final baseHeight = remoteLayout ? 64.0 : LumaLayout.inputHeight;
-    final scaledTextHeight = MediaQuery.textScalerOf(
-      context,
-    ).scale((effectiveStyle?.fontSize ?? 16) * (effectiveStyle?.height ?? 1.4));
-    final frameHeight = math.max(baseHeight, scaledTextHeight + LumaSpacing.md);
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(LumaRadii.large),
-      borderSide: BorderSide.none,
-    );
-    final gateBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(LumaRadii.large),
-      borderSide: BorderSide(color: scheme.primary, width: 2),
-    );
+    final surfaces = context.lumaSurfaces;
+    final height = remoteLayout ? 64.0 : LumaLayout.inputHeight;
+    final pillRadius = BorderRadius.circular(LumaRadii.pill);
 
-    return SizedBox(
-      key: const ValueKey('search-input-frame'),
-      height: frameHeight,
-      child: TextField(
-        controller: textController,
-        focusNode: focusNode,
-        autofocus: autofocus,
-        textAlignVertical: TextAlignVertical.center,
-        style: effectiveStyle,
-        decoration: InputDecoration(
-          hintText: '搜索标题、标签或格式',
-          hintStyle:
-              searchTheme.hintStyle?.resolve(states) ??
-              theme.textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-          filled: true,
-          fillColor:
-              searchTheme.backgroundColor?.resolve(states) ??
-              scheme.surfaceContainer,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-          prefixIcon: Icon(Icons.search_rounded, color: scheme.onSurface),
-          prefixIconConstraints: const BoxConstraints.tightFor(
-            width: LumaLayout.inputHeight + LumaSpacing.xxs,
-            height: LumaLayout.inputHeight,
-          ),
-          suffixIcon: !remoteLayout && textController.text.isNotEmpty
-              ? IconButton(
-                  tooltip: '清除',
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: textController,
+      builder: (context, value, _) {
+        final showClear = !remoteLayout && value.text.isNotEmpty;
+        final field = LumaTextField(
+          controller: textController,
+          focusNode: focusNode,
+          autofocus: autofocus,
+          pill: true,
+          height: height,
+          hintText: hintText,
+          prefixIcon: Icons.search_rounded,
+          textInputAction: TextInputAction.search,
+          onChanged: onChanged,
+          onSubmitted: onSubmitted,
+          suffix: showClear
+              ? LumaIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: clearTooltip,
+                  variant: LumaIconButtonVariant.ghost,
+                  size: 36,
+                  iconSize: LumaIconSize.compact,
+                  iconColor: surfaces.muted,
+                  focusBorderWidth: television ? LumaTvLayout.focusStroke : 2,
                   onPressed: onClear,
-                  icon: const Icon(Icons.close_rounded),
                 )
               : null,
-          suffixIconColor: scheme.onSurfaceVariant,
-          suffixIconConstraints: const BoxConstraints.tightFor(
-            width: LumaLayout.inputHeight + LumaSpacing.xxs,
-            height: LumaLayout.inputHeight,
-          ),
-          border: border,
-          enabledBorder: television ? gateBorder : border,
-          focusedBorder: border,
-          disabledBorder: border,
-        ),
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-        textInputAction: remoteLayout ? TextInputAction.search : null,
-      ),
+        );
+
+        return DecoratedBox(
+          key: const ValueKey('search-input-frame'),
+          position: DecorationPosition.foreground,
+          decoration: television
+              ? BoxDecoration(
+                  borderRadius: pillRadius,
+                  border: Border.all(
+                    color: surfaces.accent,
+                    width: LumaTvLayout.focusStroke,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: field,
+        );
+      },
     );
   }
 }

@@ -8,8 +8,10 @@ ThemeData applyLumaComponentThemes({
   required Color scaffold,
   required TextTheme textTheme,
   required BorderRadius radiusMd,
-  required RoundedRectangleBorder buttonShape,
+  required OutlinedBorder buttonShape,
 }) {
+  final isDark = scheme.brightness == Brightness.dark;
+  final sunken = isDark ? LumaColors.darkSunken : LumaColors.lightSunken;
   return base.copyWith(
     textTheme: textTheme,
     cardTheme: CardThemeData(
@@ -17,8 +19,7 @@ ThemeData applyLumaComponentThemes({
       margin: EdgeInsets.zero,
       color: scheme.surfaceContainer,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LumaRadii.large),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        borderRadius: BorderRadius.circular(LumaRadii.card),
       ),
     ),
     appBarTheme: AppBarTheme(
@@ -39,19 +40,25 @@ ThemeData applyLumaComponentThemes({
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: scheme.inverseSurface,
+      elevation: 0,
+      backgroundColor: LumaColors.brandGraphite,
       contentTextStyle: textTheme.bodyMedium?.copyWith(
-        color: scheme.onInverseSurface,
+        color: LumaColors.brandPaper,
       ),
-      shape: RoundedRectangleBorder(borderRadius: radiusMd),
+      actionTextColor: LumaColors.darkPrimary,
+      shape: const StadiumBorder(),
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: LumaSpacing.lg,
+        vertical: LumaSpacing.md,
+      ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: scheme.primary,
-      linearTrackColor: scheme.surfaceContainerHigh,
+      color: isDark ? LumaColors.darkAccent : LumaColors.lightAccent,
+      linearTrackColor: sunken,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: scheme.surfaceContainer,
+      fillColor: sunken,
       contentPadding: const EdgeInsets.symmetric(
         horizontal: LumaSpacing.md,
         vertical: LumaSpacing.sm + LumaSpacing.xxs / 2,
@@ -71,14 +78,12 @@ ThemeData applyLumaComponentThemes({
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: radiusMd,
-        borderSide: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: 0.6),
-        ),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radiusMd,
         borderSide: BorderSide(
-          color: scheme.primary,
+          color: isDark ? LumaColors.darkAccent : LumaColors.lightAccent,
           width: LumaStroke.focused,
         ),
       ),
@@ -91,12 +96,11 @@ ThemeData applyLumaComponentThemes({
         borderSide: BorderSide(color: scheme.error, width: LumaStroke.focused),
       ),
     ),
-    // 按钮外观收到 40 高、图标 18，显得秀气；padded 让触控区仍补足 48，
-    // 手机与 Windows 触屏都点得准。TV 主题会把高度重新放大到 56。
+    // 兜底按钮主题：44 高胶囊形，padded 让触控区补足 48；TV 主题会放大到 56。
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.lg),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
@@ -107,10 +111,11 @@ ThemeData applyLumaComponentThemes({
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.lg),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7)),
         textStyle: textTheme.labelLarge,
         iconSize: LumaIconSize.status,
       ),
@@ -118,7 +123,7 @@ ThemeData applyLumaComponentThemes({
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.sm),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
@@ -129,22 +134,21 @@ ThemeData applyLumaComponentThemes({
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         minimumSize: const Size(
-          LumaLayout.buttonHeight,
-          LumaLayout.buttonHeight,
+          LumaLayout.iconButtonSize,
+          LumaLayout.iconButtonSize,
         ),
         tapTargetSize: MaterialTapTargetSize.padded,
-        shape: RoundedRectangleBorder(borderRadius: radiusMd),
+        shape: const CircleBorder(),
         iconSize: LumaIconSize.compact,
       ),
     ),
     chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LumaRadii.small),
-      ),
-      side: BorderSide(color: scheme.outlineVariant),
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      backgroundColor: sunken,
       selectedColor: scheme.primaryContainer,
       labelStyle: textTheme.labelLarge,
-      padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.xs),
+      padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.sm),
       labelPadding: const EdgeInsets.symmetric(horizontal: LumaSpacing.xxs),
       showCheckmark: false,
     ),
@@ -233,7 +237,43 @@ ThemeData applyLumaComponentThemes({
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
         TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.windows: _LumaDesktopPageTransitionsBuilder(),
+        TargetPlatform.linux: _LumaDesktopPageTransitionsBuilder(),
+        TargetPlatform.macOS: _LumaDesktopPageTransitionsBuilder(),
       },
     ),
   );
+}
+
+/// 桌面端通用轻量页面转场：淡入配合轻微水平位移，替代默认缩放跳变。
+class _LumaDesktopPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _LumaDesktopPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: LumaMotion.standard,
+      reverseCurve: LumaMotion.exit,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.025, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
+      ),
+    );
+  }
 }

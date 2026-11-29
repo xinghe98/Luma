@@ -1,3 +1,5 @@
+// 新增媒体源表单页：在 720dp 限宽 LumaPage 内完成命名、目录与用途选择及成员授权，
+// 通过 LumaTextField、LumaGroup、showLumaChoiceSheet 与 LumaButton 统一跨端交互。
 import 'package:flutter/material.dart';
 
 import '../../core/extensions.dart';
@@ -5,20 +7,22 @@ import '../../core/theme.dart';
 import '../../data/models/api_access.dart';
 import '../../data/repositories/access_repository.dart';
 import '../../data/repositories/source_repository.dart';
-import '../../shared/layout/adaptive_action_width.dart';
-import '../../shared/layout/constrained_page_list.dart';
-import '../../shared/layout/section_header.dart';
 import '../../shared/library/library_kind_presentation.dart';
-import '../../shared/widgets/single_choice_sheet.dart';
+import '../../shared/ui/luma_ui.dart';
 
+/// 管理员新增受管媒体源表单页；提交成功后返回新建的媒体源记录。
 class NewLibrarySourcePage extends StatefulWidget {
+  /// 创建新增媒体源页面。
   const NewLibrarySourcePage({
     super.key,
     required this.sources,
     required this.access,
   });
 
+  /// 可写媒体源仓储，用于读取服务端白名单目录并创建媒体源。
   final MutableSourceRepository sources;
+
+  /// 访问控制仓储，用于加载可初始授权的普通成员列表。
   final AccessRepository access;
 
   @override
@@ -27,19 +31,19 @@ class NewLibrarySourcePage extends StatefulWidget {
 
 class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
   static const _libraryKindChoices = [
-    BottomSheetChoice(
+    LumaChoiceOption<String>(
       value: 'personal',
       label: '个人视频',
       icon: Icons.video_library_outlined,
       description: '按文件夹和日期浏览',
     ),
-    BottomSheetChoice(
+    LumaChoiceOption<String>(
       value: 'movies',
       label: '电影',
       icon: Icons.movie_outlined,
       description: '按影片信息整理',
     ),
-    BottomSheetChoice(
+    LumaChoiceOption<String>(
       value: 'tv',
       label: '电视剧',
       icon: Icons.tv_outlined,
@@ -96,6 +100,16 @@ class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
     }
   }
 
+  void _setUserSelected(String userId, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedUsers.add(userId);
+      } else {
+        _selectedUsers.remove(userId);
+      }
+    });
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
     final name = _name.text.trim();
@@ -126,7 +140,7 @@ class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
 
   Future<void> _selectLibraryKind() async {
     if (_submitting) return;
-    final kind = await showSingleChoiceSheet<String>(
+    final kind = await showLumaChoiceSheet<String>(
       context,
       title: '选择视频用途',
       supportingText: '决定扫描后视频的整理方式。',
@@ -140,14 +154,14 @@ class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
   Future<void> _selectRoot() async {
     final roots = _roots;
     if (_submitting || roots == null || roots.isEmpty) return;
-    final root = await showSingleChoiceSheet<String>(
+    final root = await showLumaChoiceSheet<String>(
       context,
       title: '选择媒体目录',
       supportingText: '仅显示服务器已配置的目录。',
       selectedValue: _selectedRoot,
       choices: [
         for (final root in roots)
-          BottomSheetChoice(
+          LumaChoiceOption<String>(
             value: root,
             label: root,
             icon: Icons.folder_outlined,
@@ -159,183 +173,179 @@ class _NewLibrarySourcePageState extends State<NewLibrarySourcePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('新增媒体源')),
-    body: ConstrainedPageList(
-      padding: LumaLayout.pagePadding(top: LumaSpacing.sm),
-      children: [
-        Text(
-          '选择已由服务端配置的媒体目录。保存后会立即开始首次扫描。',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.lg),
-        TextField(
-          controller: _name,
-          enabled: !_submitting,
-          maxLength: 200,
-          textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: '媒体源名称',
-            hintText: '例如：家庭影片',
-            prefixIcon: Icon(Icons.drive_file_rename_outline),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.md),
-        if (_rootsLoadError != null)
-          TextButton.icon(
-            onPressed: _submitting ? null : _loadRoots,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('无法读取可用媒体目录，点击重试'),
-          )
-        else if (_roots == null)
-          const _RootSelectorSkeleton()
-        else if (_roots!.isEmpty)
-          Text(
-            '服务端尚未配置可用媒体目录。请在服务端的 security.allowed_roots 中添加目录后重试。',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          )
-        else
-          _SelectionField(
-            label: '媒体目录',
-            selectedValue: _selectedRoot,
-            placeholder: '选择已配置的媒体目录',
-            supportingText: '仅可选择服务器已配置的目录',
-            icon: Icons.folder_outlined,
-            enabled: !_submitting,
-            onTap: _selectRoot,
-          ),
-        const SizedBox(height: LumaSpacing.lg),
-        _SelectionField(
-          label: '视频用途',
-          selectedValue: LibraryKindPresentation.label(_libraryKind),
-          placeholder: '选择视频用途',
-          supportingText: '决定扫描后视频的整理方式',
-          icon: Icons.category_outlined,
-          enabled: !_submitting,
-          onTap: _selectLibraryKind,
-        ),
-        const SizedBox(height: LumaSpacing.lg),
-        const SectionHeader(title: '可访问成员'),
-        const SizedBox(height: LumaSpacing.xs),
-        if (_loadError != null)
-          TextButton.icon(
-            onPressed: _submitting ? null : _loadUsers,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('无法读取成员，点击重试'),
-          )
-        else if (_users == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: LumaSpacing.md),
-            child: LinearProgressIndicator(),
-          )
-        else if (_users!.isEmpty)
-          Text(
-            '没有可授权的成员。新媒体源暂时仅管理员可见。',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          )
-        else
-          ..._users!.map(
-            (user) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _selectedUsers.contains(user.id),
-              onChanged: _submitting
-                  ? null
-                  : (selected) => setState(() {
-                      if (selected == true) {
-                        _selectedUsers.add(user.id);
-                      } else {
-                        _selectedUsers.remove(user.id);
-                      }
-                    }),
-              title: Text(user.name),
-              controlAffinity: ListTileControlAffinity.leading,
-            ),
-          ),
-        const SizedBox(height: LumaSpacing.lg),
-        AdaptiveActionWidth(
-          child: FilledButton.icon(
-            onPressed: _submitting || _roots?.isEmpty != false ? null : _submit,
-            icon: _submitting
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.create_new_folder_outlined),
-            label: Text(_submitting ? '正在新增' : '新增并开始扫描'),
+  Widget build(BuildContext context) {
+    final surfaces = context.lumaSurfaces;
+    return LumaPage.slivers(
+      width: LumaPageWidth.compact,
+      topBar: const LumaTopBar.detail(title: '新增媒体源'),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: LumaSpacing.xs),
+              Text(
+                '选择已由服务端配置的媒体目录。保存后会立即开始首次扫描。',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: surfaces.muted),
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              LumaSurface(
+                child: LumaTextField(
+                  controller: _name,
+                  enabled: !_submitting,
+                  maxLength: 200,
+                  textInputAction: TextInputAction.next,
+                  label: '媒体源名称',
+                  hintText: '例如：家庭影片',
+                  prefixIcon: Icons.drive_file_rename_outline,
+                ),
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              if (_rootsLoadError != null) ...[
+                LumaBanner(
+                  tone: LumaBannerTone.error,
+                  title: '无法读取可用媒体目录',
+                  message: '请检查服务器连接后重试。',
+                  actionLabel: '重试',
+                  onAction: _submitting ? null : _loadRoots,
+                ),
+                const SizedBox(height: LumaSpacing.md),
+              ],
+              LumaGroup(
+                title: '目录与用途',
+                children: [
+                  if (_rootsLoadError == null) _buildRootRow(surfaces),
+                  LumaTile(
+                    icon: LibraryKindPresentation.icon(_libraryKind),
+                    title: LibraryKindPresentation.label(_libraryKind),
+                    subtitle: '视频用途 · 决定扫描后视频的整理方式',
+                    showChevron: true,
+                    enabled: !_submitting,
+                    onTap: _selectLibraryKind,
+                  ),
+                ],
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              _buildMembersSection(surfaces),
+              const SizedBox(height: LumaSpacing.xl),
+              LumaButton(
+                label: _submitting ? '正在新增' : '新增并开始扫描',
+                icon: Icons.create_new_folder_outlined,
+                size: LumaButtonSize.large,
+                loading: _submitting,
+                adaptiveWidth: true,
+                onPressed: _submitting || _roots?.isEmpty != false
+                    ? null
+                    : _submit,
+              ),
+            ],
           ),
         ),
       ],
-    ),
-  );
-}
-
-class _RootSelectorSkeleton extends StatelessWidget {
-  const _RootSelectorSkeleton();
-
-  @override
-  Widget build(BuildContext context) => const InputDecorator(
-    decoration: InputDecoration(
-      labelText: '媒体目录',
-      prefixIcon: Icon(Icons.folder_outlined),
-    ),
-    child: LinearProgressIndicator(),
-  );
-}
-
-class _SelectionField extends StatelessWidget {
-  const _SelectionField({
-    required this.label,
-    required this.selectedValue,
-    required this.placeholder,
-    required this.supportingText,
-    required this.icon,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final String? selectedValue;
-  final String placeholder;
-  final String supportingText;
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(LumaRadii.medium),
-      side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.39)),
     );
-    return Semantics(
-      button: enabled,
-      label: '$label，${selectedValue ?? placeholder}',
-      child: Material(
-        color: scheme.surfaceContainer,
-        shape: shape,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(LumaRadii.medium),
-          onTap: enabled ? onTap : null,
-          child: ListTile(
-            enabled: enabled,
-            leading: Icon(icon),
-            title: Text(
-              selectedValue ?? placeholder,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text('$label · $supportingText'),
-            trailing: const Icon(Icons.expand_more_rounded),
+  }
+
+  Widget _buildRootRow(LumaSurfaces surfaces) {
+    final roots = _roots;
+    if (roots == null) {
+      return LumaTile(
+        icon: Icons.folder_outlined,
+        title: '媒体目录',
+        subtitle: '正在读取服务器已配置的目录…',
+        trailing: SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: surfaces.accent,
           ),
         ),
-      ),
+      );
+    }
+    if (roots.isEmpty) {
+      return const LumaTile(
+        icon: Icons.folder_off_outlined,
+        title: '暂无可用媒体目录',
+        subtitle: '服务端尚未配置可用媒体目录。请在服务端的 security.allowed_roots 中添加目录后重试。',
+      );
+    }
+    return LumaTile(
+      icon: Icons.folder_outlined,
+      title: _selectedRoot ?? '选择已配置的媒体目录',
+      subtitle: '媒体目录 · 仅可选择服务器已配置的目录',
+      showChevron: true,
+      enabled: !_submitting,
+      onTap: _selectRoot,
+    );
+  }
+
+  Widget _buildMembersSection(LumaSurfaces surfaces) {
+    if (_loadError != null) {
+      return LumaBanner(
+        tone: LumaBannerTone.error,
+        title: '无法读取可访问成员',
+        message: '可先完成新增，稍后在成员与访问管理中补授权限。',
+        actionLabel: '重试',
+        onAction: _submitting ? null : _loadUsers,
+      );
+    }
+    if (_users == null) {
+      return LumaGroup(
+        title: '可访问成员',
+        children: [
+          LumaTile(
+            icon: Icons.group_outlined,
+            title: '正在读取成员…',
+            trailing: SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: surfaces.accent,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (_users!.isEmpty) {
+      return const LumaGroup(
+        title: '可访问成员',
+        children: [
+          LumaTile(
+            icon: Icons.group_outlined,
+            title: '暂无可授权成员',
+            subtitle: '没有可授权的成员。新媒体源暂时仅管理员可见。',
+          ),
+        ],
+      );
+    }
+    return LumaGroup(
+      title: '可访问成员',
+      children: [
+        for (final user in _users!)
+          LumaTile(
+            icon: Icons.person_outline_rounded,
+            title: user.name,
+            subtitle: '@${user.username}',
+            enabled: !_submitting,
+            onTap: _submitting
+                ? null
+                : () => _setUserSelected(
+                    user.id,
+                    !_selectedUsers.contains(user.id),
+                  ),
+            trailing: ExcludeFocus(
+              child: LumaSwitch(
+                value: _selectedUsers.contains(user.id),
+                semanticsLabel: user.name,
+                onChanged: _submitting
+                    ? null
+                    : (selected) => _setUserSelected(user.id, selected),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

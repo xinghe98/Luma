@@ -17,6 +17,7 @@ import '../../features/uploads/image_upload_page.dart';
 import '../../features/uploads/image_upload_controller.dart';
 import '../../features/shell/app_destination.dart';
 import '../../shared/states/empty_state.dart';
+import '../../shared/ui/luma_ui.dart';
 import '../app_dependencies.dart';
 import '../app_navigation.dart';
 import '../app_route.dart';
@@ -40,13 +41,11 @@ List<RouteBase> buildMediaRoutes(
         initialItem: routeData.initialItem,
         heroTag: routeData.heroTag,
       );
-      if (routeData.heroTag != null) {
-        return _heroOnlyPage(context, state.pageKey, child);
+      // 带 Hero 或显式轻转场时只做纯淡入，不叠加位移/缩放，避免扰动 Hero 落点。
+      if (routeData.heroTag != null || routeData.useLightTransition) {
+        return _detailFadePage(context, state.pageKey, child);
       }
-      if (!routeData.useLightTransition) {
-        return MaterialPage<void>(key: state.pageKey, child: child);
-      }
-      return _detailFadePage(context, state.pageKey, child);
+      return MaterialPage<void>(key: state.pageKey, child: child);
     },
   ),
   GoRoute(
@@ -70,9 +69,8 @@ List<RouteBase> buildMediaRoutes(
             context.openPlayer(mediaId, startFromBeginning: true),
         onWarmStream: dependencies.media.warmStream,
       );
-      return routeData.heroTag == null
-          ? _detailFadePage(context, state.pageKey, child)
-          : _heroOnlyPage(context, state.pageKey, child);
+      // 无论是否带海报 Hero，均采用纯淡入过渡，不叠加位移/缩放。
+      return _detailFadePage(context, state.pageKey, child);
     },
   ),
   GoRoute(
@@ -158,22 +156,9 @@ List<RouteBase> buildMediaRoutes(
   ),
 ];
 
-/// Hero 独占图片或作品海报的位移动画，页面本身不再叠加平台过渡。
-CustomTransitionPage<void> _heroOnlyPage(
-  BuildContext context,
-  LocalKey key,
-  Widget child,
-) {
-  final duration = LumaMotion.forContext(context, LumaMotion.normal);
-  return CustomTransitionPage<void>(
-    key: key,
-    transitionDuration: duration,
-    reverseTransitionDuration: duration,
-    transitionsBuilder: (_, _, _, child) => child,
-    child: child,
-  );
-}
-
+/// 详情页轻转场：仅做纯透明度淡入/淡出，不叠加位移或缩放。
+/// 带 Hero 时封面在 Overlay 中保持不透明飞行，页面背景、顶栏和文字随之柔和衔接，
+/// 既避免位移/缩放扰动 Hero 目标矩形，也消除页面 0ms 硬切的割裂感。
 CustomTransitionPage<void> _detailFadePage(
   BuildContext context,
   LocalKey key,
@@ -373,14 +358,14 @@ Widget _collectionReveal(
 ) {
   final curved = CurvedAnimation(
     parent: animation,
-    curve: Curves.easeOutQuart,
-    reverseCurve: Curves.easeInCubic,
+    curve: LumaMotion.standard,
+    reverseCurve: LumaMotion.exit,
   );
   return FadeTransition(
     opacity: curved,
     child: SlideTransition(
       position: Tween<Offset>(
-        begin: const Offset(0.04, 0),
+        begin: const Offset(0.03, 0),
         end: Offset.zero,
       ).animate(curved),
       child: child,
@@ -397,7 +382,7 @@ Widget _detailFade(
   opacity: CurvedAnimation(
     parent: animation,
     curve: LumaMotion.standard,
-    reverseCurve: Curves.easeInCubic,
+    reverseCurve: LumaMotion.exit,
   ),
   child: child,
 );
@@ -426,19 +411,17 @@ class _ImageUploadRoutePageState extends State<_ImageUploadRoutePage> {
     final controller = _controller;
     if (controller == null) {
       return DetailBackScope(
-        builder: (onBack) => Scaffold(
-          appBar: AppBar(
-            title: const Text('上传图片'),
-            leading: BackButton(onPressed: onBack),
-          ),
-          body: SingleChildScrollView(
+        builder: (onBack) => LumaPage(
+          topBar: LumaTopBar.detail(title: '上传图片', onBack: onBack),
+          child: SingleChildScrollView(
             child: EmptyState(
               title: '上传暂不可用',
               message: '请确认已登录并重新进入本页。',
               icon: Icons.cloud_off_outlined,
-              action: OutlinedButton(
+              action: LumaButton(
+                label: '返回',
+                variant: LumaButtonVariant.secondary,
                 onPressed: onBack,
-                child: const Text('返回'),
               ),
             ),
           ),

@@ -1,13 +1,13 @@
-// 上传目标来源选择器：自适应窄屏 bottom sheet / 宽屏 dialog，
-// 复用 single_choice_sheet 的选择交互，只负责“选一个已启用来源”。
+// 上传目标来源选择器：使用 LumaGroup 与 LumaTile 呈现当前目录，
+// 点击弹出 showLumaChoiceSheet（窄屏底部抽屉、宽屏居中弹窗），只负责选择一个已启用来源。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/api_source.dart';
-import '../../../shared/widgets/single_choice_sheet.dart';
+import '../../../shared/ui/luma_ui.dart';
 
 /// 展示已选来源并提供修改入口；[enabled] 为 false 时不允许打开选择。
-/// 未选择时显示提示文案；已选时显示来源名，附赠“上次使用”可选标记。
+/// 未选择时显示提示文案；已选时显示来源名，列表中标记最近一次成功写入的来源。
 class UploadSourceSelector extends StatelessWidget {
   const UploadSourceSelector({
     super.key,
@@ -26,19 +26,19 @@ class UploadSourceSelector extends StatelessWidget {
   /// 是否允许打开选择；上传进行中或列表加载中置 false。
   final bool enabled;
 
-  /// 该身份最近一次成功写入的来源 id，用于在列表中标记。
+  /// 该身份最近一次成功写入的来源 id，用于在列表中标记「上次使用」。
   final String? lastUsedSourceId;
 
-  /// 打开自适应选择层；返回用户确认的来源 id 或 null（取消）。
+  /// 打开自适应选择弹层；返回用户确认的来源 id 或 null（取消）。
   Future<void> _openPicker(BuildContext context) async {
-    final picked = await showSingleChoiceSheet<String>(
+    final picked = await showLumaChoiceSheet<String>(
       context,
       title: '保存到媒体源',
       supportingText: '图片会保存到所选来源的根目录。',
       selectedValue: selectedSourceId,
       choices: [
         for (final source in sources)
-          BottomSheetChoice(
+          LumaChoiceOption<String>(
             value: source.id,
             label: source.name,
             icon: Icons.photo_library_outlined,
@@ -51,52 +51,23 @@ class UploadSourceSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final selected = _resolveSelected();
-    return SurfaceContainer(
-      child: InkWell(
-        onTap: enabled && sources.isNotEmpty
-            ? () => _openPicker(context)
-            : null,
-        borderRadius: BorderRadius.circular(LumaRadii.medium),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: LumaSpacing.md,
-            vertical: LumaSpacing.sm,
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.drive_folder_upload_outlined,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: LumaSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '保存到',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: LumaSpacing.xxs),
-                    Text(
-                      selected?.name ?? '选择保存位置',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.expand_more_rounded,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ],
-          ),
+    final canOpen = enabled && sources.isNotEmpty;
+    return LumaGroup(
+      children: [
+        LumaTile(
+          icon: Icons.drive_folder_upload_outlined,
+          iconAccent: selected != null,
+          title: selected?.name ?? '选择保存位置',
+          subtitle: '保存到',
+          trailingValue: selected != null && selected.id == lastUsedSourceId
+              ? '上次使用'
+              : null,
+          showChevron: true,
+          enabled: canOpen,
+          onTap: canOpen ? () => _openPicker(context) : null,
         ),
-      ),
+      ],
     );
   }
 
@@ -110,22 +81,13 @@ class UploadSourceSelector extends StatelessWidget {
   }
 }
 
-/// 与本页一致的浅色表面容器；圆角与边框沿用卡片规范。
+/// 与本页一致的轻影圆角表面容器；迁移至 [LumaSurface] 以遵循无描边表面阶梯。
 class SurfaceContainer extends StatelessWidget {
   const SurfaceContainer({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LumaRadii.medium),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) =>
+      LumaSurface(radius: LumaRadii.card, padding: EdgeInsets.zero, child: child);
 }

@@ -42,7 +42,7 @@ class MediaGridSkeleton extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AspectRatio(
-                aspectRatio: television ? 16 / 9 : 16 / 10,
+                aspectRatio: 16 / 9,
                 child: const SizedBox.expand(
                   child: SkeletonBox(
                     height: double.infinity,
@@ -91,15 +91,15 @@ class PhotoMasonrySkeleton extends StatelessWidget {
           gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: LumaLayout.gridColumns(width),
           ),
-          mainAxisSpacing: LumaSpacing.xs,
-          crossAxisSpacing: LumaSpacing.xs,
+          mainAxisSpacing: LumaSpacing.xxs,
+          crossAxisSpacing: LumaSpacing.xxs,
           itemCount: items,
           addAutomaticKeepAlives: false,
           itemBuilder: (context, index) => AspectRatio(
             aspectRatio: _aspectRatios[index % _aspectRatios.length],
             child: const SkeletonBox(
               height: double.infinity,
-              radius: LumaRadii.small,
+              radius: LumaRadii.photo,
             ),
           ),
         );
@@ -120,15 +120,7 @@ class PosterGridSkeleton extends StatelessWidget {
     child: LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final columns = width < 360
-            ? 2
-            : width < 620
-            ? 3
-            : width < 900
-            ? 5
-            : width < 1240
-            ? 6
-            : 8;
+        final columns = LumaLayout.posterColumns(width);
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -146,7 +138,7 @@ class PosterGridSkeleton extends StatelessWidget {
                 child: SizedBox.expand(
                   child: SkeletonBox(
                     height: double.infinity,
-                    radius: LumaRadii.large,
+                    radius: LumaRadii.poster,
                   ),
                 ),
               ),

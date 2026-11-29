@@ -24,6 +24,7 @@ import 'package:luma/features/connection/widgets/vmess_proxy_control.dart';
 import 'package:luma/features/settings/dialogs/about_luma_dialog.dart';
 import 'package:luma/features/settings/dialogs/server_alias_dialog.dart';
 import 'package:luma/features/shell/widgets/tv_field_gate.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   AppDependencies tvDependencies() => AppDependencies(
@@ -125,9 +126,9 @@ void main() {
     );
     await tester.tap(find.text('别名'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextButton, '取消').hitTestable(), findsOneWidget);
+    expect(find.widgetWithText(LumaButton, '取消').hitTestable(), findsOneWidget);
     expect(
-      find.widgetWithText(FilledButton, '保存').hitTestable(),
+      find.widgetWithText(LumaButton, '保存').hitTestable(),
       findsOneWidget,
     );
     expect(tester.testTextInput.isVisible, isFalse);
@@ -136,7 +137,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('结果:电视别名'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -161,7 +162,7 @@ void main() {
     expect(find.byType(TvTextFieldGate), findsNothing);
     expect(tester.testTextInput.hasAnyClients, isTrue);
     await tester.enterText(find.byType(TextField), '手机别名');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.tap(find.widgetWithText(LumaButton, '保存'));
     await tester.pumpAndSettle();
     expect(find.text('结果:手机别名'), findsOneWidget);
   });
@@ -207,9 +208,9 @@ void main() {
 
     // TV 动作按钮最小 56：主按钮与次级按钮都达到。
     final primarySize = tester.getSize(
-      find.widgetWithText(FilledButton, '保存并启动'),
+      find.widgetWithText(LumaButton, '保存并启动'),
     );
-    final cancelSize = tester.getSize(find.widgetWithText(TextButton, '取消'));
+    final cancelSize = tester.getSize(find.widgetWithText(LumaButton, '取消'));
     expect(
       primarySize.height,
       greaterThanOrEqualTo(LumaTvLayout.controlMinHeight),

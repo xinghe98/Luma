@@ -1,8 +1,11 @@
+// 通用空状态组件：柔和圆形图标井、清晰标题与次要说明，适配窄屏与 SliverFillRemaining。
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../core/theme.dart';
+import '../ui/luma_surface.dart';
 
+/// 展示居中的空态提示与可选主/次操作；限宽计算同步作用于固有高度测量。
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -20,10 +23,10 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final surfaces = context.lumaSurfaces;
     return Padding(
       padding: const EdgeInsets.symmetric(
-        vertical: LumaSpacing.xxl + LumaSpacing.lg,
+        vertical: LumaSpacing.xxl + LumaSpacing.md,
         horizontal: LumaSpacing.lg,
       ),
       child: Center(
@@ -32,32 +35,21 @@ class EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(LumaRadii.large),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(LumaSpacing.md),
-                  child: Icon(
-                    icon,
-                    size: LumaIconSize.emptyState,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(height: LumaSpacing.md),
+              LumaIconWell(icon: icon, size: 64, iconSize: 30),
+              const SizedBox(height: LumaSpacing.lg),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: surfaces.ink,
+                ),
               ),
               const SizedBox(height: LumaSpacing.xs),
               Text(
                 message,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                  color: surfaces.muted,
                 ),
               ),
               if (action != null) ...[

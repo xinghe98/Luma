@@ -22,6 +22,7 @@ import 'package:luma/features/connection/connection_controller.dart';
 import 'package:luma/features/connection/connection_page.dart';
 import 'package:luma/features/connection/widgets/connection_form.dart';
 import 'package:luma/features/connection/widgets/vmess_proxy_control.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   testWidgets(
@@ -36,13 +37,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('连接代理'), findsOneWidget);
+      expect(find.byType(LumaTextField), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'vmess://sensitive-uuid');
-      await tester.tap(find.widgetWithText(FilledButton, '保存并启动'));
+      await tester.tap(find.widgetWithText(LumaButton, '保存并启动'));
       await tester.pumpAndSettle();
 
-      // 启动成功后弹层关闭，AppBar 显示已开。
+      // 启动成功后弹层关闭，操作钮显示已开。
       expect(find.text('连接代理'), findsNothing);
       expect(find.text('代理已开'), findsOneWidget);
       expect(find.textContaining('sensitive-uuid'), findsNothing);
@@ -67,7 +69,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
 
     native.runGate = Completer<void>();
-    await tester.tap(find.widgetWithText(FilledButton, '启动代理'));
+    await tester.tap(find.widgetWithText(LumaButton, '启动代理'));
     await tester.pump();
     expect(find.text('启动中…'), findsOneWidget);
 
@@ -82,7 +84,7 @@ void main() {
     expect(find.text('运行中'), findsWidgets);
 
     native.stopGate = Completer<void>();
-    await tester.tap(find.widgetWithText(FilledButton, '关闭代理'));
+    await tester.tap(find.widgetWithText(LumaButton, '关闭代理'));
     await tester.pump();
     expect(find.text('关闭中…'), findsOneWidget);
     native.stopGate!.complete();
@@ -138,7 +140,7 @@ void main() {
   });
 
   testWidgets(
-    'saved proxy dialog stacks primary and secondary actions vertically',
+    'saved proxy sheet isolates destructive delete below safe actions',
     (tester) async {
       final controller = _controller(_WidgetNative());
       await controller.load();
@@ -148,18 +150,25 @@ void main() {
       await tester.tap(find.text('代理'));
       await tester.pumpAndSettle();
 
-      final startFinder = find.widgetWithText(FilledButton, '启动代理');
-      final replaceFinder = find.widgetWithText(TextButton, '更换节点');
-      final deleteFinder = find.widgetWithText(TextButton, '删除');
+      final startFinder = find.widgetWithText(LumaButton, '启动代理');
+      final replaceFinder = find.widgetWithText(LumaButton, '更换节点');
+      final cancelFinder = find.widgetWithText(LumaButton, '取消');
+      final deleteFinder = find.widgetWithText(LumaButton, '删除');
       final start = tester.getCenter(startFinder);
       final replace = tester.getCenter(replaceFinder);
+      final cancel = tester.getCenter(cancelFinder);
       final delete = tester.getCenter(deleteFinder);
       final startSize = tester.getSize(startFinder);
 
-      // 主 CTA 在上；次级操作紧凑横排在下，不再各占一整行大按钮。
+      // 主 CTA 置顶全宽；次级安全操作（更换节点 / 取消）并排在中层；删除单独隔离在底部。
       expect(start.dy, lessThan(replace.dy));
-      expect((replace.dy - delete.dy).abs(), lessThan(12));
-      expect(startSize.height, lessThanOrEqualTo(LumaLayout.buttonHeight + 4));
+      expect((replace.dy - cancel.dy).abs(), lessThan(12));
+      expect(delete.dy, greaterThan(replace.dy));
+      expect(
+        tester.widget<LumaButton>(deleteFinder).variant,
+        LumaButtonVariant.destructive,
+      );
+      expect(startSize.height, greaterThanOrEqualTo(LumaLayout.buttonHeightLarge));
       expect(startSize.width, greaterThan(200));
       expect(find.byType(TextField), findsNothing);
       expect(find.textContaining('可直接启动'), findsOneWidget);
@@ -242,6 +251,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: AppScope(
           dependencies: dependencies,
           child: const ConnectionPage(),
@@ -269,6 +279,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: AppScope(
           dependencies: dependencies,
           child: const ConnectionPage(),
@@ -280,7 +291,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '8080');
     await tester.enterText(find.byType(TextField).at(2), 'bob');
     await tester.enterText(find.byType(TextField).at(3), 'secret');
-    await tester.tap(find.widgetWithText(FilledButton, '立即连接'));
+    await tester.ensureVisible(find.widgetWithText(LumaButton, '立即连接'));
+    await tester.tap(find.widgetWithText(LumaButton, '立即连接'));
     // connect 含 500ms 成功停留；mock 媒体库还有 650ms 加载。
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
@@ -311,7 +323,18 @@ void main() {
     await tester.pumpWidget(
       _formApp(connection, textControllers, proxied: false),
     );
-    expect(find.textContaining('可信局域网内传输'), findsOneWidget);
+    final directCopy = find.textContaining('可信局域网内传输');
+    expect(directCopy, findsOneWidget);
+    expect(find.byIcon(Icons.lock_open_rounded), findsOneWidget);
+    final directContext = tester.element(directCopy);
+    expect(
+      tester.widget<Text>(directCopy).style?.color,
+      isNot(Theme.of(directContext).colorScheme.error),
+    );
+    expect(
+      tester.widget<Text>(directCopy).style?.color,
+      directContext.lumaSurfaces.muted,
+    );
     expect(
       tester.widget<TextField>(find.byType(TextField).first).autofocus,
       isFalse,
@@ -321,9 +344,10 @@ void main() {
       _formApp(connection, textControllers, proxied: true),
     );
     expect(find.textContaining('通过 VMess 通道发送'), findsOneWidget);
+    expect(find.byIcon(Icons.shield_outlined), findsOneWidget);
   });
 
-  testWidgets('connection page disables proxy action while login is pending', (
+  testWidgets('connection page disables proxy tile while login is pending', (
     tester,
   ) async {
     final service = _PendingConnectionService();
@@ -338,38 +362,87 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: AppScope(
           dependencies: dependencies,
           child: const ConnectionPage(),
         ),
       ),
     );
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '代理'))
-          .onPressed,
-      isNotNull,
-    );
+    expect(find.byType(AppBar), findsNothing);
+    final proxyTile = find.widgetWithText(LumaTile, '网络与代理');
+    expect(proxyTile, findsOneWidget);
+    expect(find.text('未启用'), findsOneWidget);
+    expect(tester.widget<LumaTile>(proxyTile).enabled, isTrue);
+    expect(tester.widget<LumaTile>(proxyTile).onTap, isNotNull);
 
     await tester.enterText(find.byType(TextField).first, 'private.example');
-    await tester.tap(find.widgetWithText(FilledButton, '立即连接'));
+    await tester.ensureVisible(find.widgetWithText(LumaButton, '立即连接'));
+    await tester.tap(find.widgetWithText(LumaButton, '立即连接'));
     await tester.pump();
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '代理'))
-          .onPressed,
-      isNull,
-    );
+    expect(tester.widget<LumaTile>(proxyTile).enabled, isFalse);
+    expect(tester.widget<LumaTile>(proxyTile).onTap, isNull);
 
     service.loginCompleter.complete(ConnectionResult.unreachable);
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '代理'))
-          .onPressed,
-      isNotNull,
-    );
+    expect(tester.widget<LumaTile>(proxyTile).enabled, isTrue);
+    expect(tester.widget<LumaTile>(proxyTile).onTap, isNotNull);
   });
+
+  for (final (label, size, theme, expectBottomSheet) in [
+    ('手机浅色', const Size(390, 844), LumaTheme.light(), true),
+    ('宽屏深色', const Size(1280, 800), LumaTheme.dark(), false),
+  ]) {
+    testWidgets('$label 连接页代理入口行可打开自适应弹层并同步激活状态', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final proxy = _controller(_WidgetNative());
+      await proxy.load();
+      await proxy.importFromClipboard('vmess://fixture');
+      final dependencies = AppDependencies(
+        mediaRepository: MockMediaRepository(),
+        connectionService: _UnavailableConnectionService(),
+        proxyController: proxy,
+      );
+      addTearDown(dependencies.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: AppScope(
+            dependencies: dependencies,
+            child: const ConnectionPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tileFinder = find.widgetWithText(LumaTile, '网络与代理');
+      expect(tileFinder, findsOneWidget);
+      expect(find.text('未启用'), findsOneWidget);
+      await tester.ensureVisible(tileFinder);
+      await tester.tap(tileFinder);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          ValueKey(
+            expectBottomSheet ? 'luma-sheet-bottom' : 'luma-sheet-dialog',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(LumaButton, '启动代理'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('代理已开 · 家庭节点'), findsOneWidget);
+      expect(tester.widget<LumaTile>(tileFinder).iconAccent, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 Future<void> _pumpAction(WidgetTester tester, VmessProxyController controller) {

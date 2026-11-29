@@ -32,7 +32,10 @@ void main() {
       expect(find.text('选择媒体目录'), findsOneWidget);
       expect(find.text('仅显示服务器已配置的目录。'), findsOneWidget);
       await tester.tap(find.text('/media/family').last);
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '家庭影片');
+      await tester.ensureVisible(find.text('新增并开始扫描'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('新增并开始扫描'));
       await tester.pumpAndSettle();
 
@@ -72,7 +75,10 @@ void main() {
     await tester.tap(find.text('选择已配置的媒体目录'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('/media/family').last);
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '家庭影片');
+    await tester.ensureVisible(find.text('新增并开始扫描'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('新增并开始扫描'));
     await tester.pumpAndSettle();
 
@@ -121,13 +127,13 @@ void main() {
     await tester.tap(find.text('个人视频'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsOneWidget);
+    expect(find.byKey(const ValueKey('luma-sheet-bottom')), findsNothing);
     expect(find.text('选择视频用途'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
+    expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsNothing);
   });
 }
 

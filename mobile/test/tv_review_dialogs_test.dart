@@ -80,7 +80,12 @@ void main() {
       await tester.tap(find.text('调整速度'));
       await tester.pumpAndSettle();
 
-      final selected = find.widgetWithText(ListTile, '2.0x');
+      final selected = find
+          .ancestor(
+            of: find.text('2.0x'),
+            matching: find.byType(FocusableActionDetector),
+          )
+          .first;
       final viewport = tester.getRect(find.byType(SingleChildScrollView));
       final selectedRect = tester.getRect(selected);
       expect(selectedRect.top, greaterThanOrEqualTo(viewport.top - 1));
@@ -96,7 +101,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(results, [1.5]);
-      expect(find.byType(Dialog), findsNothing);
+      expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsNothing);
     });
 
     for (final key in [
@@ -118,7 +123,7 @@ void main() {
         expect(Focus.of(tester.element(find.text('调整速度'))).hasFocus, isTrue);
         await tester.sendKeyDownEvent(key);
         await tester.pumpAndSettle();
-        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsOneWidget);
         expect(Focus.of(tester.element(find.text('1.0x'))).hasFocus, isTrue);
         await tester.sendKeyRepeatEvent(key);
         await tester.pumpAndSettle();
@@ -127,12 +132,12 @@ void main() {
         // 先释放键再断言，失败也不把按住状态泄漏给后续用例。
         await tester.sendKeyUpEvent(key);
         await tester.pumpAndSettle();
-        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsOneWidget);
         expect(results, isEmpty);
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
         expect(results, [1.0]);
-        expect(find.byType(Dialog), findsNothing);
+        expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsNothing);
         expect(Focus.of(tester.element(find.text('调整速度'))).hasFocus, isTrue);
       });
     }
@@ -152,9 +157,9 @@ void main() {
         await tester.tap(find.text('调整速度'));
         await tester.pumpAndSettle();
         expect(
-          size.width < LumaLayout.navigationRailBreakpoint
-              ? find.byType(BottomSheet)
-              : find.byType(Dialog),
+          size.width < LumaLayout.actionWidthBreakpoint
+              ? find.byKey(const ValueKey('luma-sheet-bottom'))
+              : find.byKey(const ValueKey('luma-sheet-dialog')),
           findsOneWidget,
         );
         await tester.tap(find.text('1.25x'));

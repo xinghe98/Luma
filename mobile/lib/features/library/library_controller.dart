@@ -56,7 +56,7 @@ class LibraryController extends ChangeNotifier {
   final MediaController? _media;
   final int _pageSize;
 
-  /// 固定类型时（如底部导航拆分的影音库/图片库），清除筛选会回到该类型。
+  /// 固定类型时（如底部导航拆分的影视/照片），清除筛选会回到该类型。
   final MediaType? _fixedType;
   final String? _fixedLibraryKind;
   MediaType? _type;

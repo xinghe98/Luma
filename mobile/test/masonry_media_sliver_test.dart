@@ -191,7 +191,36 @@ void main() {
         of: find.byType(LumaFocusableSurface),
         matching: find.byType(InkWell),
       );
+      final shadowFinder = find.descendant(
+        of: find.byType(LumaCoverLift),
+        matching: find.byKey(const ValueKey('cover-lift-shadow')),
+      );
+      Transform liftTransform() => tester.widget<Transform>(
+        find
+            .descendant(
+              of: find.byType(LumaCoverLift),
+              matching: find.byType(Transform),
+            )
+            .first,
+      );
       final coverBefore = tester.getSize(find.byType(LumaCoverLift));
+
+      // 初始状态阴影透明且无位移，阴影层本身维持固定半径的静态投影。
+      expect(tester.widget<AnimatedOpacity>(shadowFinder).opacity, 0);
+      expect(liftTransform().transform.storage[13], 0.0);
+      final shadowBox = tester.widget<DecoratedBox>(
+        find.descendant(of: shadowFinder, matching: find.byType(DecoratedBox)),
+      );
+      expect((shadowBox.decoration as BoxDecoration).boxShadow, isNotEmpty);
+
+      // 触控按下不应抬起封面或淡入投影，避免点按切页前先向上弹一下。
+      tester.widget<InkWell>(inkFinder).onHighlightChanged!(true);
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(shadowFinder).opacity, 0);
+      expect(liftTransform().transform.storage[13], 0.0);
+      tester.widget<InkWell>(inkFinder).onHighlightChanged!(false);
+      await tester.pumpAndSettle();
+
       tester.widget<InkWell>(inkFinder).onHover!(true);
       await tester.pumpAndSettle();
 
@@ -205,16 +234,123 @@ void main() {
       );
       expect((hovered.foregroundDecoration as BoxDecoration).border, isNull);
       expect((hovered.decoration as BoxDecoration).color, isNull);
-      final lift = tester.widget<AnimatedContainer>(
-        find.descendant(
-          of: find.byType(LumaCoverLift),
-          matching: find.byType(AnimatedContainer),
-        ),
-      );
-      expect((lift.decoration as BoxDecoration).boxShadow, isNotEmpty);
+      expect(tester.widget<AnimatedOpacity>(shadowFinder).opacity, 1);
+      expect(liftTransform().transform.storage[13], lessThan(0));
       expect(tester.getSize(find.byType(LumaCoverLift)), coverBefore);
       expect(tester.getSize(find.byType(MediaCard)), cardSize);
+      _expectSingleClipRRect(tester, find.byType(MediaCard));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('$name单张卡片与瀑布流瓷砖不嵌套多层 ClipRRect', (tester) async {
+      await tester.binding.setSurfaceSize(viewport);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final video = MediaItem(
+        id: 'video-clip',
+        title: '带进度视频卡片',
+        type: MediaType.video,
+        duration: const Duration(minutes: 12),
+        resolution: '1920×1080',
+        format: 'MP4',
+        fileSize: '',
+        directory: '',
+        tags: const [],
+        addedAt: DateTime.utc(2026),
+        artSeed: 2,
+        aspectRatio: 16 / 9,
+        progress: 0.45,
+        thumbnailUrl: '/api/v1/media/video-clip/thumbnail',
+      );
+      final photo = item(3);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Wrap(
+                spacing: LumaSpacing.sm,
+                runSpacing: LumaSpacing.sm,
+                children: [
+                  SizedBox(
+                    width: 160,
+                    child: MediaCard(
+                      key: const ValueKey('video-card-plain'),
+                      item: video,
+                      onTap: () {},
+                    ),
+                  ),
+                  SizedBox(
+                    width: 160,
+                    child: MediaCard(
+                      key: const ValueKey('image-card-hero'),
+                      item: photo,
+                      heroTag: 'image-card-hero-tag',
+                      onFavorite: () {},
+                      onTap: () {},
+                    ),
+                  ),
+                  SizedBox(
+                    width: 160,
+                    child: MasonryMediaTile(
+                      key: const ValueKey('tile-plain'),
+                      item: photo,
+                      onFavorite: () {},
+                      selectionMode: true,
+                      selected: true,
+                      onTap: () {},
+                    ),
+                  ),
+                  SizedBox(
+                    width: 160,
+                    child: MasonryMediaTile(
+                      key: const ValueKey('tile-hero'),
+                      item: photo,
+                      heroTag: 'tile-hero-tag',
+                      onFavorite: () {},
+                      selectionMode: true,
+                      selected: false,
+                      onTap: () {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      _expectSingleClipRRect(
+        tester,
+        find.byKey(const ValueKey('video-card-plain')),
+      );
+      _expectSingleClipRRect(
+        tester,
+        find.byKey(const ValueKey('image-card-hero')),
+      );
+      _expectSingleClipRRect(tester, find.byKey(const ValueKey('tile-plain')));
+      _expectSingleClipRRect(tester, find.byKey(const ValueKey('tile-hero')));
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
+
+/// 校验卡片内部仅有一层 ClipRRect 且不存在父子嵌套裁剪。
+void _expectSingleClipRRect(WidgetTester tester, Finder root) {
+  final rootElement = tester.element(root);
+  final clips = find.descendant(of: root, matching: find.byType(ClipRRect));
+  expect(clips, findsOneWidget);
+  for (final element in clips.evaluate()) {
+    var hasClipAncestor = false;
+    element.visitAncestorElements((ancestor) {
+      if (identical(ancestor, rootElement)) return false;
+      if (ancestor.widget is ClipRRect) {
+        hasClipAncestor = true;
+        return false;
+      }
+      return true;
+    });
+    expect(hasClipAncestor, isFalse);
   }
 }

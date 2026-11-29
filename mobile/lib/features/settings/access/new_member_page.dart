@@ -1,4 +1,5 @@
-// 新成员页面负责创建账号和来源授权，密码只在提交时传给访问仓储。
+// 新成员页面：在 720dp 限宽 LumaPage 内创建家庭成员账号并授予媒体源访问权限。
+// 使用幂等 requestId 防止重试重复建号，密码仅在提交时传入 AccessRepository 并在建号后立即清空。
 import 'package:flutter/material.dart';
 
 import '../../../core/extensions.dart';
@@ -7,17 +8,23 @@ import '../../../data/models/api_access.dart';
 import '../../../data/models/api_source.dart';
 import '../../../data/repositories/access_repository.dart';
 import '../../../data/repositories/source_repository.dart';
-import '../../../shared/layout/adaptive_action_width.dart';
-import '../../../shared/layout/constrained_page_list.dart';
-import '../../../shared/layout/section_header.dart';
+import '../../../shared/library/library_kind_presentation.dart';
 import '../../../shared/states/empty_state.dart';
 import '../../../shared/states/skeleton.dart';
+import '../../../shared/ui/luma_ui.dart';
 import 'access_request_id.dart';
 
+/// 管理员添加成员页面，支持字段级校验、媒体源初始授权及部分授权失败后的恢复重试。
 class NewMemberPage extends StatefulWidget {
+  /// 创建添加成员页面。
   const NewMemberPage({super.key, required this.access, required this.sources});
+
+  /// 成员与授权访问控制仓储。
   final AccessRepository access;
+
+  /// 媒体源仓储，用于拉取可供初始授权的媒体目录。
   final SourceRepository sources;
+
   @override
   State<NewMemberPage> createState() => _NewMemberPageState();
 }
@@ -35,8 +42,7 @@ class _NewMemberPageState extends State<NewMemberPage> {
   Object? _error;
   bool _submitting = false;
   bool _submitted = false;
-  bool _passwordVisible = false;
-  bool _confirmationVisible = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,155 +66,193 @@ class _NewMemberPageState extends State<NewMemberPage> {
     super.dispose();
   }
 
+  void _setSourceSelected(String sourceId, bool selected) {
+    setState(() {
+      if (selected) {
+        _selected.add(sourceId);
+      } else {
+        _selected.remove(sourceId);
+      }
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('添加成员')),
-    body: _body(),
-  );
-  Widget _body() {
+  Widget build(BuildContext context) {
+    const topBar = LumaTopBar.detail(title: '添加成员');
     final sources = _sources;
     final accountCreated = _createdUser != null;
+
     if (sources == null) {
       if (_error != null) {
-        return EmptyState(
-          icon: Icons.cloud_off_outlined,
-          title: '无法读取媒体源',
-          message: '请检查服务器连接后重试。',
-          action: FilledButton.icon(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('重新加载'),
+        return LumaPage(
+          width: LumaPageWidth.compact,
+          topBar: topBar,
+          child: EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: '无法读取媒体源',
+            message: '请检查服务器连接后重试。',
+            action: LumaButton(
+              icon: Icons.refresh_rounded,
+              label: '重新加载',
+              onPressed: _load,
+            ),
           ),
         );
       }
-      return const SettingsListSkeleton(items: 4, showAction: true);
+      return LumaPage(
+        width: LumaPageWidth.compact,
+        applyHorizontalPadding: false,
+        topBar: topBar,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: LumaLayout.settingsMaxWidth,
+            ),
+            child: const SettingsListSkeleton(items: 4, showAction: true),
+          ),
+        ),
+      );
     }
-    return ConstrainedPageList(
-      padding: LumaLayout.pagePadding(top: LumaSpacing.sm),
-      children: [
-        TextField(
-          controller: _name,
-          enabled: !_submitting && !accountCreated,
-          maxLength: 80,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.name],
-          decoration: InputDecoration(
-            labelText: '成员名称',
-            prefixIcon: const Icon(Icons.person_outline_rounded),
-            errorText: _submitted && _name.text.trim().isEmpty
-                ? '请填写成员名称'
-                : null,
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.sm),
-        TextField(
-          controller: _username,
-          enabled: !_submitting && !accountCreated,
-          maxLength: 32,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.username],
-          decoration: InputDecoration(
-            labelText: '用户名',
-            hintText: 'alice',
-            prefixIcon: const Icon(Icons.badge_outlined),
-            errorText: _submitted && _username.text.trim().isEmpty
-                ? '请填写用户名'
-                : null,
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.sm),
-        TextField(
-          controller: _password,
-          enabled: !_submitting && !accountCreated,
-          maxLength: 128,
-          obscureText: !_passwordVisible,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.newPassword],
-          decoration: InputDecoration(
-            labelText: '初始密码',
-            helperText: '10 至 128 个字符',
-            prefixIcon: const Icon(Icons.lock_outline_rounded),
-            errorText: _submitted ? _passwordError() : null,
-            suffixIcon: IconButton(
-              tooltip: _passwordVisible ? '隐藏密码' : '显示密码',
-              icon: Icon(
-                _passwordVisible
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
+
+    final fieldsEnabled = !_submitting && !accountCreated;
+    return LumaPage.slivers(
+      width: LumaPageWidth.compact,
+      topBar: topBar,
+      // 预留底部滚动余量，避免部分授权失败弹出 SnackBar 时遮挡底部「继续授权」主按钮。
+      bottomPadding: LumaLayout.pagePaddingBottom + LumaSpacing.xxl,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: LumaSpacing.xs),
+              LumaSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LumaTextField(
+                      controller: _name,
+                      enabled: fieldsEnabled,
+                      maxLength: 80,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      label: '成员名称',
+                      prefixIcon: Icons.person_outline_rounded,
+                      errorText: _submitted && _name.text.trim().isEmpty
+                          ? '请填写成员名称'
+                          : null,
+                    ),
+                    const SizedBox(height: LumaSpacing.md),
+                    LumaTextField(
+                      controller: _username,
+                      enabled: fieldsEnabled,
+                      maxLength: 32,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.username],
+                      label: '用户名',
+                      hintText: 'alice',
+                      prefixIcon: Icons.badge_outlined,
+                      errorText: _submitted && _username.text.trim().isEmpty
+                          ? '请填写用户名'
+                          : null,
+                    ),
+                    const SizedBox(height: LumaSpacing.md),
+                    LumaTextField(
+                      controller: _password,
+                      enabled: fieldsEnabled,
+                      maxLength: 128,
+                      obscureText: true,
+                      showPasswordToggle: true,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.newPassword],
+                      label: '初始密码',
+                      helperText: '10 至 128 个字符',
+                      prefixIcon: Icons.lock_outline_rounded,
+                      errorText: _submitted ? _passwordError() : null,
+                    ),
+                    const SizedBox(height: LumaSpacing.md),
+                    LumaTextField(
+                      controller: _confirmation,
+                      enabled: fieldsEnabled,
+                      obscureText: true,
+                      showPasswordToggle: true,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.newPassword],
+                      onSubmitted: (_) => _submit(),
+                      label: '确认密码',
+                      prefixIcon: Icons.lock_reset_outlined,
+                      errorText:
+                          _submitted && _password.text != _confirmation.text
+                          ? '两次输入的密码不一致'
+                          : null,
+                    ),
+                  ],
+                ),
               ),
-              onPressed: () =>
-                  setState(() => _passwordVisible = !_passwordVisible),
-            ),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.sm),
-        TextField(
-          controller: _confirmation,
-          enabled: !_submitting && !accountCreated,
-          obscureText: !_confirmationVisible,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.done,
-          autofillHints: const [AutofillHints.newPassword],
-          onSubmitted: (_) => _submit(),
-          decoration: InputDecoration(
-            labelText: '确认密码',
-            prefixIcon: const Icon(Icons.lock_reset_outlined),
-            errorText: _submitted && _password.text != _confirmation.text
-                ? '两次输入的密码不一致'
-                : null,
-            suffixIcon: IconButton(
-              tooltip: _confirmationVisible ? '隐藏密码' : '显示密码',
-              icon: Icon(
-                _confirmationVisible
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
+              const SizedBox(height: LumaSpacing.lg),
+              LumaGroup(
+                title: '可访问的媒体源',
+                children: sources.isEmpty
+                    ? const [
+                        LumaTile(
+                          icon: Icons.folder_off_outlined,
+                          title: '暂无媒体源',
+                          subtitle: '添加媒体源后可在成员详情中授予权限。',
+                        ),
+                      ]
+                    : [
+                        for (final source in sources)
+                          LumaTile(
+                            icon: LibraryKindPresentation.icon(
+                              source.libraryKind,
+                            ),
+                            title: source.name,
+                            subtitle: LibraryKindPresentation.label(
+                              source.libraryKind,
+                            ),
+                            enabled: fieldsEnabled,
+                            onTap: fieldsEnabled
+                                ? () => _setSourceSelected(
+                                    source.id,
+                                    !_selected.contains(source.id),
+                                  )
+                                : null,
+                            trailing: ExcludeFocus(
+                              child: LumaSwitch(
+                                value: _selected.contains(source.id),
+                                semanticsLabel: source.name,
+                                onChanged: fieldsEnabled
+                                    ? (selected) =>
+                                          _setSourceSelected(source.id, selected)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                      ],
               ),
-              onPressed: () =>
-                  setState(() => _confirmationVisible = !_confirmationVisible),
-            ),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.lg),
-        const SectionHeader(title: '可访问的媒体源'),
-        ...sources.map(
-          (source) => CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _selected.contains(source.id),
-            onChanged: _submitting || accountCreated
-                ? null
-                : (value) => setState(
-                    () => value == true
-                        ? _selected.add(source.id)
-                        : _selected.remove(source.id),
-                  ),
-            title: Text(source.name),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.lg),
-        AdaptiveActionWidth(
-          child: FilledButton.icon(
-            onPressed: _submitting ? null : _submit,
-            icon: _submitting
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.person_add_alt_1_outlined),
-            label: Text(
-              _submitting
-                  ? accountCreated
-                        ? '正在重试授权'
-                        : '正在创建'
-                  : accountCreated
-                  ? '继续授权'
-                  : '创建成员',
-            ),
+              const SizedBox(height: LumaSpacing.xl),
+              LumaButton(
+                label: _submitting
+                    ? accountCreated
+                          ? '正在重试授权'
+                          : '正在创建'
+                    : accountCreated
+                    ? '继续授权'
+                    : '创建成员',
+                icon: Icons.person_add_alt_1_outlined,
+                size: LumaButtonSize.large,
+                loading: _submitting,
+                adaptiveWidth: true,
+                onPressed: _submitting ? null : _submit,
+              ),
+            ],
           ),
         ),
       ],

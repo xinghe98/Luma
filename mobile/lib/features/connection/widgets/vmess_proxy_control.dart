@@ -1,3 +1,5 @@
+// VMess 代理入口与配置弹层：普通端在连接页表单下方以 LumaTile 展示网络与代理入口，
+// TV 端保留顶部操作钮；配置弹层统一委托 showLumaSheet，按状态切换录入、启停与换节点流程。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,14 +8,70 @@ import 'package:flutter/services.dart';
 import '../../../app/app_scope.dart';
 import '../../../core/theme.dart';
 import '../../../data/proxy/vmess_proxy_controller.dart';
-import '../../../shared/interaction/tv_key_bindings.dart';
-import '../../../shared/layout/surface_card.dart';
-import '../../settings/dialogs/confirmation_dialog.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../../settings/dialogs/tv_field_halo.dart';
 import '../../shell/widgets/tv_field_gate.dart';
 
-/// 连接页右上角入口：蓝色文字按钮，状态随代理变化。
+/// 普通端连接页代理入口行：配合 LumaGroup 放在表单卡片下方，点击打开代理配置弹层。
+class VmessProxyTile extends StatelessWidget {
+  /// 创建网络与代理入口行。
+  const VmessProxyTile({
+    super.key,
+    required this.controller,
+    required this.enabled,
+    required this.onStart,
+    required this.onStop,
+    required this.onImport,
+    required this.onDelete,
+  });
+
+  final VmessProxyController controller;
+  final bool enabled;
+  final Future<bool> Function() onStart;
+  final Future<void> Function() onStop;
+  final Future<void> Function(String value) onImport;
+  final Future<void> Function() onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final active = controller.isActive;
+        final profileName = controller.profile?.displayName.trim();
+        final trailingValue = active
+            ? (profileName != null && profileName.isNotEmpty
+                  ? '代理已开 · $profileName'
+                  : '代理已开')
+            : '未启用';
+        return LumaTile(
+          icon: active ? Icons.shield_rounded : Icons.shield_outlined,
+          iconAccent: active,
+          title: '网络与代理',
+          trailingValue: trailingValue,
+          showChevron: true,
+          enabled: enabled,
+          onTap: enabled
+              ? () => unawaited(
+                  showVmessProxyDialog(
+                    context,
+                    controller: controller,
+                    onStart: onStart,
+                    onStop: onStop,
+                    onImport: onImport,
+                    onDelete: onDelete,
+                  ),
+                )
+              : null,
+        );
+      },
+    );
+  }
+}
+
+/// 代理快捷操作钮：供 TV 连接页标题旁与独立挂载场景使用，文案随代理状态切换。
 class VmessProxyAppBarAction extends StatelessWidget {
+  /// 创建代理快捷操作钮。
   const VmessProxyAppBarAction({
     super.key,
     required this.controller,
@@ -39,7 +97,12 @@ class VmessProxyAppBarAction extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final label = controller.isActive ? '代理已开' : '代理';
-        return TextButton(
+        final button = LumaButton(
+          label: label,
+          variant: LumaButtonVariant.ghost,
+          accentText: true,
+          size: television ? LumaButtonSize.large : LumaButtonSize.medium,
+          focusBorderWidth: television ? LumaTvLayout.focusStroke : 2,
           onPressed: enabled
               ? () => unawaited(
                   showVmessProxyDialog(
@@ -52,24 +115,22 @@ class VmessProxyAppBarAction extends StatelessWidget {
                   ),
                 )
               : null,
-          style: TextButton.styleFrom(
-            foregroundColor: Theme.of(context).colorScheme.primary,
-            minimumSize: Size(
-              LumaLayout.minTapTarget,
-              television
-                  ? LumaTvLayout.controlMinHeight
-                  : LumaLayout.minTapTarget,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.sm),
+        );
+        if (!television) return button;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: LumaTvLayout.controlMinHeight,
           ),
-          child: Text(label),
+          child: button,
         );
       },
     );
   }
 }
 
-/// 代理弹窗：未配置时粘贴链接；已保存时展示配置卡并一键启停，避免再次粘贴的误解。
+/// 打开 VMess 代理弹层：窄屏底部抽屉、宽屏与 TV 居中大圆角浮层。
+///
+/// 未配置时直接录入分享链接；已保存时展示节点卡并支持一键启停、更换或隔离删除。
 Future<void> showVmessProxyDialog(
   BuildContext context, {
   required VmessProxyController controller,
@@ -78,26 +139,31 @@ Future<void> showVmessProxyDialog(
   required Future<void> Function(String value) onImport,
   required Future<void> Function() onDelete,
 }) {
-  return showDialog<void>(
-    context: context,
-    animationStyle: AnimationStyle.noAnimation,
-    builder: (context) {
-      final dialog = _VmessProxyDialog(
-        controller: controller,
-        onStart: onStart,
-        onStop: onStop,
-        onImport: onImport,
-        onDelete: onDelete,
-      );
-      return AppScope.maybeOf(context)?.deviceProfile.isTelevision == true
-          ? TvKeyBindings(child: dialog)
-          : dialog;
-    },
+  final isTelevision =
+      AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
+  return showLumaSheet<void>(
+    context,
+    desktopMaxWidth: isTelevision ? 560 : 480,
+    showCloseButton: false,
+    television: isTelevision,
+    contentPadding: const EdgeInsets.fromLTRB(
+      LumaSpacing.lg,
+      LumaSpacing.md,
+      LumaSpacing.lg,
+      LumaSpacing.lg,
+    ),
+    builder: (context) => _VmessProxySheetContent(
+      controller: controller,
+      onStart: onStart,
+      onStop: onStop,
+      onImport: onImport,
+      onDelete: onDelete,
+    ),
   );
 }
 
-class _VmessProxyDialog extends StatefulWidget {
-  const _VmessProxyDialog({
+class _VmessProxySheetContent extends StatefulWidget {
+  const _VmessProxySheetContent({
     required this.controller,
     required this.onStart,
     required this.onStop,
@@ -112,10 +178,11 @@ class _VmessProxyDialog extends StatefulWidget {
   final Future<void> Function() onDelete;
 
   @override
-  State<_VmessProxyDialog> createState() => _VmessProxyDialogState();
+  State<_VmessProxySheetContent> createState() =>
+      _VmessProxySheetContentState();
 }
 
-class _VmessProxyDialogState extends State<_VmessProxyDialog> {
+class _VmessProxySheetContentState extends State<_VmessProxySheetContent> {
   late final TextEditingController _link;
   FocusNode? _linkFocusNode;
   var _submitting = false;
@@ -144,6 +211,8 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
   bool get _hasSavedProfile => _controller.profile != null;
 
   bool get _showLinkEditor => !_hasSavedProfile || _replacing;
+
+  double get _focusStroke => isTelevision ? LumaTvLayout.focusStroke : 2;
 
   @override
   void initState() {
@@ -181,31 +250,29 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
   }
 
   /// 构造链接输入框；TV 包一层浏览闸门（OK 才编辑，编辑态 Back 先退回外层
-  /// 而不关闭弹窗），且不自动聚焦以避免直接弹出 IME。普通端保持原行为。
+  /// 而不关闭弹层），且不自动聚焦以避免直接弹出 IME。
   Widget _buildLinkField({required bool enabled, required bool autofocus}) {
-    final field = TextField(
+    final pasteButton = LumaIconButton(
+      icon: Icons.content_paste_rounded,
+      tooltip: '粘贴',
+      variant: LumaIconButtonVariant.ghost,
+      size: isTelevision ? 44 : 36,
+      focusBorderWidth: _focusStroke,
+      onPressed: !enabled ? null : () => unawaited(_paste()),
+    );
+    final field = LumaTextField(
       controller: _link,
       enabled: enabled,
       focusNode: isTelevision ? _linkFocus : null,
       autofocus: isTelevision ? false : autofocus,
+      label: _hasSavedProfile ? '新的 VMess 链接' : 'VMess 链接',
+      hintText: 'vmess://…',
       minLines: 1,
       maxLines: 3,
       keyboardType: TextInputType.visiblePassword,
       textInputAction: TextInputAction.done,
-      decoration: InputDecoration(
-        isDense: true,
-        labelText: _hasSavedProfile ? '新的 VMess 链接' : 'VMess 链接',
-        hintText: 'vmess://…',
-        alignLabelWithHint: true,
-        suffixIcon: IconButton(
-          tooltip: '粘贴',
-          visualDensity: isTelevision
-              ? VisualDensity.standard
-              : VisualDensity.compact,
-          onPressed: !enabled ? null : () => unawaited(_paste()),
-          icon: const Icon(Icons.content_paste_rounded),
-        ),
-      ),
+      height: isTelevision ? LumaTvLayout.controlMinHeight : LumaLayout.inputHeight,
+      suffix: pasteButton,
       onSubmitted: (_) {
         if (!enabled) return;
         unawaited(_replacing ? _replaceAndStart() : _connect());
@@ -224,166 +291,257 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
     final profile = _controller.profile;
     final active = _controller.isActive;
     final showDisconnect =
         active || _controller.phase == VmessProxyPhase.stopping;
     final message = _controller.message;
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final subtitle = _dialogSubtitle(showDisconnect: showDisconnect);
 
-    return AlertDialog(
-      constraints: isTelevision
-          ? const BoxConstraints(minWidth: 480, maxWidth: 640)
-          : null,
-      insetPadding: isTelevision
-          ? const EdgeInsets.all(LumaSpacing.lg)
-          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      scrollable: true,
-      title: Text(_dialogTitle(showDisconnect: showDisconnect)),
-      titlePadding: const EdgeInsets.fromLTRB(
-        LumaSpacing.lg,
-        LumaSpacing.lg,
-        LumaSpacing.lg,
-        LumaSpacing.xs,
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(
-        LumaSpacing.lg,
-        LumaSpacing.sm,
-        LumaSpacing.lg,
-        LumaSpacing.md,
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_hasSavedProfile && !_replacing) ...[
-            Text(
-              '仅代理轻影流量。粘贴一条 VMess 分享链接即可。',
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
-            ),
-            const SizedBox(height: LumaSpacing.sm),
-          ],
-          if (_hasSavedProfile && !_replacing)
-            _SavedProfileCard(
-              displayName: profile!.displayName,
-              statusLabel: _statusLabel(active: active),
-              active: active,
-              busy: _busy,
-            ),
-          if (_showLinkEditor) ...[
-            if (_hasSavedProfile && _replacing) ...[
-              Text(
-                '粘贴新链接以替换当前节点。',
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-              const SizedBox(height: LumaSpacing.xs),
-            ],
-            _buildLinkField(
-              enabled: !_busy && !showDisconnect,
-              autofocus: !_hasSavedProfile && !showDisconnect,
-            ),
-          ],
-          if (message != null) ...[
-            const SizedBox(height: LumaSpacing.xs),
-            Text(
-              message,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: isTelevision ? 0 : 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _dialogTitle(showDisconnect: showDisconnect),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: surfaces.ink,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: LumaSpacing.xxs),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: surfaces.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
+            if (!isTelevision)
+              LumaIconButton(
+                icon: Icons.close_rounded,
+                tooltip: '关闭',
+                variant: LumaIconButtonVariant.ghost,
+                size: 36,
+                backgroundColor: surfaces.sunken.withValues(alpha: 0.72),
+                iconColor: surfaces.muted,
+                onPressed: _busy ? null : () => Navigator.pop(context),
+              ),
           ],
+        ),
+        const SizedBox(height: LumaSpacing.md),
+        if (_hasSavedProfile && !_replacing)
+          _SavedProfileCard(
+            displayName: profile!.displayName,
+            statusLabel: _statusLabel(active: active),
+            active: active,
+            failure: _controller.phase == VmessProxyPhase.failure,
+            busy: _busy,
+          ),
+        if (_showLinkEditor)
+          _buildLinkField(
+            enabled: !_busy && !showDisconnect,
+            autofocus: !_hasSavedProfile && !showDisconnect,
+          ),
+        if (message != null) ...[
           const SizedBox(height: LumaSpacing.sm),
-          ..._buildActionColumn(showDisconnect: showDisconnect),
+          LumaBanner(
+            tone: LumaBannerTone.error,
+            title: message,
+            focusBorderWidth: _focusStroke,
+          ),
         ],
-      ),
-      // 操作排在 content 内，避免 AlertDialog actions 横向挤占。
-      actions: const [],
+        const SizedBox(height: LumaSpacing.md),
+        ..._buildActionColumn(showDisconnect: showDisconnect),
+      ],
     );
   }
 
-  /// 主按钮紧凑全宽；次级操作单行文字按钮，减少纵向占用。
+  /// 主操作全宽置顶；次级操作清晰分组；破坏性删除单独以分隔线与危险样式隔离在底部。
   List<Widget> _buildActionColumn({required bool showDisconnect}) {
-    final primary = showDisconnect
-        ? FilledButton(
-            autofocus: isTelevision,
-            style: _primaryStyle(),
-            onPressed: _busy ? null : () => unawaited(_disconnect()),
-            child: Text(_disconnectLabel),
-          )
-        : _replacing
-        ? FilledButton(
-            style: _primaryStyle(),
-            onPressed: _busy || _link.text.trim().isEmpty
-                ? null
-                : () => unawaited(_replaceAndStart()),
-            child: Text(_replaceLabel),
-          )
-        : FilledButton(
-            autofocus: isTelevision && _hasSavedProfile,
-            style: _primaryStyle(),
-            onPressed: _busy ? null : () => unawaited(_onPrimaryPressed()),
-            child: Text(_primaryLabel),
-          );
+    final surfaces = context.lumaSurfaces;
+    final secondarySize =
+        isTelevision ? LumaButtonSize.large : LumaButtonSize.medium;
 
-    final secondary = <Widget>[
-      if (showDisconnect)
-        TextButton(
-          style: _secondaryStyle(),
+    final Widget primary;
+    if (showDisconnect) {
+      primary = _actionButton(
+        label: _disconnectLabel,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
+        autofocus: isTelevision,
+        loading:
+            _controller.phase == VmessProxyPhase.stopping || _submitting,
+        onPressed: _busy ? null : () => unawaited(_disconnect()),
+      );
+    } else if (_replacing) {
+      primary = _actionButton(
+        label: _replaceLabel,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
+        loading: _submitting ||
+            _controller.phase == VmessProxyPhase.starting ||
+            _controller.phase == VmessProxyPhase.loading,
+        onPressed: _busy || _link.text.trim().isEmpty
+            ? null
+            : () => unawaited(_replaceAndStart()),
+      );
+    } else {
+      primary = _actionButton(
+        label: _primaryLabel,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.large,
+        expand: true,
+        autofocus: isTelevision && _hasSavedProfile,
+        loading: _submitting ||
+            _controller.phase == VmessProxyPhase.starting ||
+            _controller.phase == VmessProxyPhase.loading,
+        onPressed: _busy ? null : () => unawaited(_onPrimaryPressed()),
+      );
+    }
+
+    if (showDisconnect) {
+      return [
+        primary,
+        const SizedBox(height: LumaSpacing.xs),
+        _actionButton(
+          label: '关闭',
+          variant: LumaButtonVariant.ghost,
+          size: secondarySize,
+          expand: true,
           onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('关闭'),
-        )
-      else if (_replacing)
-        TextButton(
-          style: _secondaryStyle(),
+        ),
+      ];
+    }
+
+    if (_replacing) {
+      return [
+        primary,
+        const SizedBox(height: LumaSpacing.xs),
+        _actionButton(
+          label: '返回',
+          variant: LumaButtonVariant.secondary,
+          size: secondarySize,
+          expand: true,
           onPressed: _busy
               ? null
               : () => setState(() {
                   _replacing = false;
                   _link.clear();
                 }),
-          child: const Text('返回'),
-        )
-      else if (_hasSavedProfile) ...[
-        TextButton(
-          style: _secondaryStyle(),
-          onPressed: _busy
-              ? null
-              : () => setState(() {
-                  _replacing = true;
-                  _link.clear();
-                }),
-          child: const Text('更换节点'),
         ),
-        TextButton(
-          style: _secondaryStyle(),
+      ];
+    }
+
+    if (_hasSavedProfile) {
+      return [
+        primary,
+        const SizedBox(height: LumaSpacing.xs),
+        Row(
+          children: [
+            Expanded(
+              child: _actionButton(
+                label: '更换节点',
+                variant: LumaButtonVariant.secondary,
+                size: secondarySize,
+                expand: true,
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _replacing = true;
+                        _link.clear();
+                      }),
+              ),
+            ),
+            const SizedBox(width: LumaSpacing.xs),
+            Expanded(
+              child: _actionButton(
+                label: '取消',
+                variant: LumaButtonVariant.ghost,
+                size: secondarySize,
+                expand: true,
+                onPressed: _busy ? null : () => Navigator.pop(context),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: LumaSpacing.sm),
+        SizedBox(
+          height: LumaStroke.hairline,
+          width: double.infinity,
+          child: ColoredBox(color: surfaces.hairline),
+        ),
+        const SizedBox(height: LumaSpacing.sm),
+        _actionButton(
+          label: '删除',
+          icon: Icons.delete_outline_rounded,
+          variant: LumaButtonVariant.destructive,
+          size: secondarySize,
+          expand: true,
           onPressed: _busy ? null : () => unawaited(_delete()),
-          child: const Text('删除'),
         ),
-        TextButton(
-          style: _secondaryStyle(),
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-      ] else
-        TextButton(
-          style: _secondaryStyle(),
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-    ];
+      ];
+    }
 
     return [
       primary,
-      if (secondary.isNotEmpty) ...[
-        const SizedBox(height: LumaSpacing.xxs),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: LumaSpacing.xxs,
-          runSpacing: 0,
-          children: secondary,
-        ),
-      ],
+      const SizedBox(height: LumaSpacing.xs),
+      _actionButton(
+        label: '取消',
+        variant: LumaButtonVariant.ghost,
+        size: secondarySize,
+        expand: true,
+        onPressed: _busy ? null : () => Navigator.pop(context),
+      ),
     ];
+  }
+
+  /// 构造弹层按钮；TV 端补足 56dp 最小高度与 3dp 焦点描边。
+  Widget _actionButton({
+    required String label,
+    IconData? icon,
+    required LumaButtonVariant variant,
+    required LumaButtonSize size,
+    bool expand = false,
+    bool autofocus = false,
+    bool loading = false,
+    required VoidCallback? onPressed,
+  }) {
+    final button = LumaButton(
+      label: label,
+      icon: icon,
+      variant: variant,
+      size: size,
+      expand: expand,
+      autofocus: autofocus,
+      loading: loading,
+      focusBorderWidth: _focusStroke,
+      onPressed: onPressed,
+    );
+    if (!isTelevision) return button;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: LumaTvLayout.controlMinHeight,
+      ),
+      child: button,
+    );
   }
 
   String get _disconnectLabel {
@@ -396,6 +554,17 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
     if (_hasSavedProfile && !_replacing) return '已保存的代理';
     if (_replacing) return '更换代理节点';
     return '连接代理';
+  }
+
+  String? _dialogSubtitle({required bool showDisconnect}) {
+    if (showDisconnect) return null;
+    if (!_hasSavedProfile && !_replacing) {
+      return '仅代理轻影流量。粘贴一条 VMess 分享链接即可。';
+    }
+    if (_hasSavedProfile && _replacing) {
+      return '粘贴新链接以替换当前节点。';
+    }
+    return null;
   }
 
   String get _primaryLabel {
@@ -456,28 +625,6 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
           ? '配置无效 · 可重试'
           : '启动失败 · 可重试',
   };
-
-  /// TV 动作按钮最小高度 56（LumaTvLayout.controlMinHeight），普通端保持 40。
-  double get _actionHeight =>
-      isTelevision ? LumaTvLayout.controlMinHeight : LumaLayout.buttonHeight;
-
-  ButtonStyle _primaryStyle() => FilledButton.styleFrom(
-    minimumSize: Size(0, _actionHeight),
-    padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
-    visualDensity: isTelevision
-        ? VisualDensity.standard
-        : VisualDensity.compact,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  );
-
-  ButtonStyle _secondaryStyle() => TextButton.styleFrom(
-    minimumSize: Size(0, _actionHeight),
-    padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.xs),
-    visualDensity: isTelevision
-        ? VisualDensity.standard
-        : VisualDensity.compact,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  );
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -575,11 +722,13 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
 
   Future<void> _delete() async {
     if (_busy || _controller.isActive) return;
-    final confirmed = await showConfirmationDialog(
+    final confirmed = await showLumaConfirmSheet(
       context,
       title: '删除代理配置？',
       message: '删除后需要重新填写 VMess 分享链接。',
       confirmLabel: '删除',
+      destructive: true,
+      television: isTelevision,
     );
     if (!confirmed || !mounted) return;
     setState(() => _submitting = true);
@@ -595,59 +744,83 @@ class _VmessProxyDialogState extends State<_VmessProxyDialog> {
   }
 }
 
+/// 弹层内已保存节点信息卡：使用 LumaSurface 与 LumaIconWell 呈现节点名称与运行状态。
 class _SavedProfileCard extends StatelessWidget {
   const _SavedProfileCard({
     required this.displayName,
     required this.statusLabel,
     required this.active,
+    required this.failure,
     required this.busy,
   });
 
   final String displayName;
   final String statusLabel;
   final bool active;
+  final bool failure;
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final statusColor = active ? scheme.primary : scheme.onSurfaceVariant;
+    final surfaces = context.lumaSurfaces;
+    final statusColor = active
+        ? surfaces.accentText
+        : failure
+        ? scheme.error
+        : surfaces.muted;
 
-    return SurfaceCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: LumaSpacing.sm,
-        vertical: LumaSpacing.xs,
-      ),
+    return LumaSurface(
+      color: surfaces.canvas,
+      elevation: LumaElevationLevel.flat,
+      radius: LumaRadii.large,
+      padding: const EdgeInsets.all(LumaSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(
-                active ? Icons.shield_rounded : Icons.shield_moon_outlined,
-                size: LumaIconSize.status,
-                color: active ? scheme.primary : scheme.onSurfaceVariant,
+              LumaIconWell(
+                icon: active ? Icons.shield_rounded : Icons.shield_outlined,
+                accent: active,
               ),
-              const SizedBox(width: LumaSpacing.xs),
+              const SizedBox(width: LumaSpacing.sm),
               Expanded(
-                child: Text(
-                  displayName,
-                  style: theme.textTheme.titleSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayName,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: surfaces.ink,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      statusLabel,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            statusLabel,
-            style: theme.textTheme.bodySmall?.copyWith(color: statusColor),
-          ),
           if (busy) ...[
-            const SizedBox(height: LumaSpacing.xs),
-            const LinearProgressIndicator(minHeight: 2),
+            const SizedBox(height: LumaSpacing.sm),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(LumaRadii.pill),
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: surfaces.accent,
+                backgroundColor: surfaces.sunken,
+              ),
+            ),
           ],
         ],
       ),

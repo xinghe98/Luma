@@ -19,10 +19,10 @@ import 'package:luma/features/details/widgets/detail_actions.dart';
 import 'package:luma/features/details/widgets/detail_information.dart';
 import 'package:luma/features/details/widgets/tv_media_detail_content.dart';
 import 'package:luma/features/details/widgets/media_metadata.dart';
-import 'package:luma/shared/layout/surface_card.dart';
 import 'package:luma/shared/media/authenticated_media_image.dart';
 import 'package:luma/shared/media/media_artwork.dart';
 import 'package:luma/shared/media/media_card.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   testWidgets('detail actions prioritize playback and keep favorite compact', (
@@ -49,7 +49,9 @@ void main() {
       ),
     );
 
-    final play = tester.getRect(find.byType(FilledButton));
+    final play = tester.getRect(
+      find.byKey(const ValueKey('detail-primary-action')),
+    );
     final favorite = tester.getRect(
       find.byKey(const ValueKey('detail-favorite-action')),
     );
@@ -105,13 +107,16 @@ void main() {
     expect(find.text(item.filename), findsOneWidget);
   });
 
-  testWidgets('video metadata cards are centered as a group', (tester) async {
+  testWidgets('video metadata uses unified LumaKeyValueList under 信息 section', (
+    tester,
+  ) async {
     final item = buildMediaFixtures().firstWhere(
       (item) => item.type == MediaType.video,
     );
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: Scaffold(
           body: Center(
             child: SizedBox(width: 600, child: MediaMetadata(item: item)),
@@ -120,12 +125,13 @@ void main() {
       ),
     );
 
-    final cards = find.byType(SurfaceCard);
-    expect(cards, findsNWidgets(4));
-    final first = tester.getRect(cards.at(0));
-    final last = tester.getRect(cards.at(3));
-    final metadata = tester.getRect(find.byType(MediaMetadata));
-    expect((first.left + last.right) / 2, closeTo(metadata.center.dx, 0.1));
+    expect(find.text('信息'), findsOneWidget);
+    expect(find.byType(LumaKeyValueList), findsOneWidget);
+    expect(find.text('时长'), findsOneWidget);
+    expect(find.text('分辨率'), findsOneWidget);
+    expect(find.text('格式'), findsOneWidget);
+    expect(find.text('文件大小'), findsOneWidget);
+    expect(find.text('添加时间'), findsOneWidget);
   });
 
   testWidgets('video detail waits for the actual route transition', (
@@ -206,6 +212,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(repository.warmCalls, [item.id]);
+    expect(find.byType(LumaBanner), findsNothing);
     expect(find.byType(MaterialBanner), findsNothing);
   });
 
@@ -369,10 +376,28 @@ void main() {
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
 
     await tester.tap(find.byTooltip('详情'));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(action, isNull);
     await tester.pumpAndSettle();
-    expect(action, ImagePreviewAction.openDetails);
+    // 普通端点击详情就地弹出信息面板，不关闭全屏预览。
+    expect(find.byKey(const ValueKey('image-info-sheet')), findsOneWidget);
+    expect(find.byType(ImagePreviewDialog), findsOneWidget);
+    expect(action, isNull);
+
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('luma-sheet-dialog')),
+            matching: find.byTooltip('关闭'),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('image-info-sheet')), findsNothing);
+    expect(find.byType(ImagePreviewDialog), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImagePreviewDialog), findsNothing);
+    expect(action, isNull);
   });
 }
 

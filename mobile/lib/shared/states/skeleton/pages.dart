@@ -66,7 +66,7 @@ class SettingsListSkeleton extends StatelessWidget {
 }
 
 class DetailPageSkeleton extends StatelessWidget {
-  const DetailPageSkeleton({super.key, this.artworkAspectRatio = 16 / 10});
+  const DetailPageSkeleton({super.key, this.artworkAspectRatio = 16 / 9});
 
   final double artworkAspectRatio;
 
@@ -208,9 +208,9 @@ class _HorizontalCardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Expanded(
       child: AspectRatio(
-        aspectRatio: 16 / 10,
+        aspectRatio: 16 / 9,
         child: SizedBox.expand(
-          child: SkeletonBox(height: double.infinity, radius: LumaRadii.medium),
+          child: SkeletonBox(height: double.infinity, radius: LumaRadii.cover),
         ),
       ),
     );

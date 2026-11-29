@@ -1,15 +1,16 @@
 // 图片预览的画廊导航区：上一张/下一张按钮、序号与远端分页状态。
-// 由 ImagePreviewDialog 持有；只读取 ImageGalleryController 的公开状态，不负责其生命周期。
+// 由 ImagePreviewDialog 持有；统一使用 LumaIconButton 与 LumaButton 呈现，不负责控制器生命周期。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
 import '../../../shared/media/image_gallery_controller.dart';
+import '../../../shared/ui/luma_ui.dart';
 
 /// 画廊导航条：居中显示「第 N 张」序号与加载、错误状态，
 /// 两端为不小于 48dp 的上一张/下一张按钮；远端还有分页时下一张保持可用。
-/// 普通端与 TV 复用同一区域，TV 通过 [television] 放大为可聚焦的遥控器动作。
+/// 普通端与 TV 复用同一区域，TV 通过 [television] 呈现为可聚焦的大号动作按钮。
 class ImagePreviewNavigationBar extends StatelessWidget {
   /// 显示切图与分页状态；加载期间暂停切图，控制器由预览调用方释放。
   const ImagePreviewNavigationBar({
@@ -22,7 +23,7 @@ class ImagePreviewNavigationBar extends StatelessWidget {
 
   final ImageGalleryController gallery;
 
-  /// TV：使用带文字的大号动作按钮；普通端使用 48dp 图标按钮。
+  /// TV：使用带文字的大号动作按钮；普通端使用 48dp 圆形图标按钮。
   final bool television;
 
   /// TV：两个方向按钮的焦点节点，供工具栏与图片区安排焦点顺序。
@@ -31,73 +32,83 @@ class ImagePreviewNavigationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: gallery,
-      builder: (context, _) {
-        final extras = context.luma;
-        final children = <Widget>[
-          _NavButton(
-            television: television,
-            focusNode: previousFocusNode,
-            tooltip: '上一张',
-            icon: Icons.chevron_left_rounded,
-            onPressed: gallery.canPrevious && !gallery.isLoadingMore
-                ? gallery.previous
-                : null,
-          ),
-          const SizedBox(width: LumaSpacing.xs),
-          Flexible(
-            child: _NavStatus(gallery: gallery, extras: extras),
-          ),
-          const SizedBox(width: LumaSpacing.xs),
-          _NavButton(
-            television: television,
-            focusNode: nextFocusNode,
-            tooltip: '下一张',
-            icon: Icons.chevron_right_rounded,
-            onPressed: gallery.canNext && !gallery.isLoadingMore
-                ? () => unawaited(gallery.next())
-                : null,
-          ),
-        ];
-        final content = Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: children,
-        );
-        if (television) {
+    final baseTheme = Theme.of(context);
+    final viewerTheme = baseTheme.brightness == Brightness.dark
+        ? baseTheme
+        : LumaTheme.dark().copyWith(
+            textTheme: baseTheme.textTheme,
+            platform: baseTheme.platform,
+          );
+    return Theme(
+      data: viewerTheme,
+      child: AnimatedBuilder(
+        animation: gallery,
+        builder: (context, _) {
+          final extras = context.luma;
+          final children = <Widget>[
+            _NavButton(
+              television: television,
+              focusNode: previousFocusNode,
+              tooltip: '上一张',
+              icon: Icons.chevron_left_rounded,
+              onPressed: gallery.canPrevious && !gallery.isLoadingMore
+                  ? gallery.previous
+                  : null,
+            ),
+            const SizedBox(width: LumaSpacing.xs),
+            Flexible(
+              child: _NavStatus(gallery: gallery, extras: extras),
+            ),
+            const SizedBox(width: LumaSpacing.xs),
+            _NavButton(
+              television: television,
+              focusNode: nextFocusNode,
+              tooltip: '下一张',
+              icon: Icons.chevron_right_rounded,
+              onPressed: gallery.canNext && !gallery.isLoadingMore
+                  ? () => unawaited(gallery.next())
+                  : null,
+            ),
+          ];
+          final content = Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: children,
+          );
+          if (television) {
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: extras.badgeScrim,
+                borderRadius: BorderRadius.circular(LumaRadii.large),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: LumaSpacing.xs,
+                  vertical: LumaSpacing.xxs,
+                ),
+                child: content,
+              ),
+            );
+          }
+          // 底部遮罩渐变沿用暗色 viewer 令牌，保证浅色图片上序号与按钮可读。
           return DecoratedBox(
             decoration: BoxDecoration(
-              color: extras.badgeScrim,
-              borderRadius: BorderRadius.circular(LumaRadii.medium),
+              gradient: LumaGradients.bottomScrim(extras.playerInk),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: LumaSpacing.xs,
-                vertical: LumaSpacing.xxs,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  LumaSpacing.xs,
+                  LumaSpacing.xl,
+                  LumaSpacing.xs,
+                  LumaSpacing.xs,
+                ),
+                child: content,
               ),
-              child: content,
             ),
           );
-        }
-        // 底部遮罩渐变沿用暗色 viewer 令牌，保证浅色图片上序号与按钮可读。
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LumaGradients.bottomScrim(extras.playerInk),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                LumaSpacing.xs,
-                LumaSpacing.xl,
-                LumaSpacing.xs,
-                LumaSpacing.xs,
-              ),
-              child: content,
-            ),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }
@@ -189,31 +200,35 @@ class _NavButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final extras = context.luma;
     if (television) {
-      // TV 沿用工具栏的文字按钮形态，遥控器可聚焦。
+      // TV 沿用工具栏的大号可聚焦文字按钮形态。
       return Tooltip(
         message: tooltip,
-        child: TextButton.icon(
-          focusNode: focusNode,
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-            foregroundColor: extras.onPlayerInk,
+        excludeFromSemantics: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: LumaTvLayout.controlMinHeight,
           ),
-          onPressed: onPressed,
-          icon: Icon(icon),
-          label: Text(tooltip),
+          child: LumaButton(
+            label: tooltip,
+            icon: icon,
+            variant: LumaButtonVariant.ghost,
+            size: LumaButtonSize.large,
+            focusNode: focusNode,
+            focusBorderWidth: LumaTvLayout.focusStroke,
+            onPressed: onPressed,
+          ),
         ),
       );
     }
-    return IconButton.filledTonal(
+    return LumaIconButton(
+      icon: icon,
       tooltip: tooltip,
       focusNode: focusNode,
-      style: IconButton.styleFrom(
-        backgroundColor: extras.badgeScrim,
-        foregroundColor: extras.onPlayerInk,
-        minimumSize: const Size(48, 48),
-      ),
+      variant: LumaIconButtonVariant.ghost,
+      size: LumaLayout.iconButtonSize,
+      backgroundColor: extras.badgeScrim,
+      iconColor: extras.onPlayerInk,
       onPressed: onPressed,
-      icon: Icon(icon),
     );
   }
 }

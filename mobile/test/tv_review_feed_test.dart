@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,6 +149,25 @@ Future<FocusNode> _focus(WidgetTester tester, Finder card) async {
 
 void _expectFocus(WidgetTester tester, Finder card) {
   expect(_ink(tester, card).focusNode!.hasFocus, isTrue);
+  final artworkBorder = find.descendant(
+    of: _surface(card),
+    matching: find.byKey(const ValueKey('tv-artwork-focus-border')),
+  );
+  if (artworkBorder.evaluate().isNotEmpty) {
+    final fade = tester.widget<AnimatedOpacity>(artworkBorder.first);
+    expect(fade.opacity, 1);
+    final box = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: artworkBorder.first,
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    final decoration = box.decoration as BoxDecoration;
+    expect(decoration.border!.top.width, LumaTvLayout.focusStroke);
+    return;
+  }
   final decoration =
       tester
               .widget<AnimatedContainer>(
@@ -267,7 +287,7 @@ void main() {
         expect(find.text('首页刷新失败'), findsOneWidget);
         expect(_mediaCard('old'), findsOneWidget);
         repository.pendingRefresh = Completer<List<MediaItem>>();
-        await tester.tap(find.byTooltip('重试刷新'));
+        await tester.tap(find.text('重试刷新'));
         await tester.pump();
         expect(repository.refreshCalls, 2);
         repository.items = [_media('new')];
@@ -331,12 +351,23 @@ void main() {
           // TV 收藏由详情写回同一媒体控制器，首页不提供覆盖式收藏按钮。
           await dependencies.media.toggleFavorite('favorite');
         } else {
+          // 普通端封面去噪后仅悬停或已收藏时显示收藏按钮，先悬停卡片再点击。
+          final hover = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(hover.removePointer);
+          await hover.addPointer(location: Offset.zero);
+          await hover.moveTo(tester.getCenter(_mediaCard('favorite').first));
+          await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('收藏').first);
         }
         await tester.pumpAndSettle();
-        final shelf = find.byWidgetPredicate(
-          (widget) => widget is HorizontalMediaSection && widget.title == '收藏',
-        );
+        final shelf = layout.tv
+            ? find.byWidgetPredicate(
+                (widget) =>
+                    widget is HorizontalMediaSection && widget.title == '收藏',
+              )
+            : find.byKey(const ValueKey('home-favorites-section'));
         final favoriteCard = find.descendant(
           of: shelf,
           matching: _mediaCard('favorite'),
@@ -677,6 +708,7 @@ void main() {
           await tester.pumpAndSettle();
           final raw = tester.widget<RawImage>(find.byType(RawImage));
           final decoded = raw.image!;
+          // 无论手机、宽屏还是 TV，ResizeImagePolicy.fit 均保留 16:10 原图比例不拉伸变形。
           expect(decoded.width / decoded.height, closeTo(1.6, 0.01));
           await tester.pumpWidget(const SizedBox.shrink());
         }

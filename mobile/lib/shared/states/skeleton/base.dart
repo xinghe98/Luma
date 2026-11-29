@@ -20,7 +20,7 @@ class SkeletonBox extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        color: context.lumaSurfaces.sunken,
         borderRadius: BorderRadius.circular(radius),
       ),
     );

@@ -1,6 +1,6 @@
 // 图片上传页：持有会话级 ImageUploadController，负责路由返回、
 // 生命周期清理与状态呈现；选择/上传/重试的具体逻辑在 controller。
-// 返回 bool：true 表示至少一张成功，供库页决定是否刷新。
+// 返回 bool：true 表示至少一张成功，供照片页决定是否刷新。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +11,7 @@ import '../../core/extensions.dart';
 import '../../core/theme.dart';
 import '../../data/models/api_source.dart';
 import '../../shared/states/empty_state.dart';
-import '../../shared/states/error_state.dart';
+import '../../shared/ui/luma_ui.dart';
 import 'image_upload_controller.dart';
 import 'widgets/pick_error_banner.dart';
 import 'widgets/upload_action_bar.dart';
@@ -39,7 +39,7 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
   bool _allowPop = false;
   bool _leaving = false;
 
-  /// 离开确认对话框已在展示时置 true，防止连续 Back/Escape 叠多框。
+  /// 离开确认弹层已在展示时置 true，防止连续 Back/Escape 叠多框。
   bool _confirming = false;
 
   /// 首次进入已自动拉起系统选图后置 true；取消/失败后不再重复自动弹。
@@ -106,33 +106,24 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
 
   /// 返回/离开前确认：仅仍有未完结上传且存在未成功项时提示。
   /// 已成功上传的项不会因取消而丢失，这里防止“误触丢弃在途/待传”。
-  /// 返回 true 才允许继续离开；对话框重入由 [_confirming] 拦截。
+  /// 返回 true 才允许继续离开；弹层重入由 [_confirming] 拦截。
   Future<bool> _confirmLeave() async {
     if (_leaving || _allowPop) return true;
     final hasUnfinished = _controller.uploading || _controller.hasPendingItems;
     if (!hasUnfinished) return true;
     _confirming = true;
     try {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('放弃上传？'),
-          content: Text(
-            _controller.uploading ? '还有图片正在上传，确定要取消并离开吗？' : '还有未上传的图片，确定要离开吗？',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('继续上传'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('放弃'),
-            ),
-          ],
-        ),
+      final confirmed = await showLumaConfirmSheet(
+        context,
+        title: '放弃上传？',
+        message: _controller.uploading
+            ? '还有图片正在上传，确定要取消并离开吗？'
+            : '还有未上传的图片，确定要离开吗？',
+        confirmLabel: '放弃',
+        cancelLabel: '继续上传',
+        destructive: true,
       );
-      if (confirmed != true) return false;
+      if (!confirmed) return false;
       await _controller.cancel();
       return true;
     } finally {
@@ -156,25 +147,24 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
             },
           ),
         },
-        child: PopScope(
-          canPop: _allowPop,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            unawaited(_leave());
-          },
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('上传图片'),
-              leading: IconButton(
-                tooltip: '返回',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => unawaited(_leave()),
+        child: Focus(
+          autofocus: true,
+          debugLabel: 'image-upload-page',
+          child: PopScope(
+            canPop: _allowPop,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              unawaited(_leave());
+            },
+            child: LumaPage(
+              applyHorizontalPadding: false,
+              topBar: LumaTopBar.detail(
+                title: '上传图片',
+                onBack: () => unawaited(_leave()),
               ),
-            ),
-            body: SafeArea(
               child: ListenableBuilder(
                 listenable: _controller,
-                builder: (context, _) => _buildBody(),
+                builder: (context, _) => _buildBody(context),
               ),
             ),
           ),
@@ -183,128 +173,170 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(BuildContext context) {
     final controller = _controller;
     final queue = controller.queue;
     final sourcesState = controller.sourcesState;
     final sources = controller.sources;
+    final surfaces = context.lumaSurfaces;
 
-    // 会话已作废：显示冻结提示，队列只读展示，选图/上传均拒绝。
-    if (controller.sessionInvalidated) {
-      return Column(
-        children: [
-          ErrorState(
-            compact: true,
-            title: '会话已切换',
-            message: '请返回媒体库重新进入上传。',
-            retryLabel: '返回',
-            onRetry: () => unawaited(_leave()),
-          ),
-          Expanded(
-            child: queue.isEmpty
-                ? const SizedBox.shrink()
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: LumaLayout.contentMaxWidth,
-                      ),
-                      child: CustomScrollView(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final inset = LumaPageMetrics.sideInset(
+          constraints.maxWidth,
+          maxWidth: LumaLayout.contentMaxWidth,
+        );
+        final horizontalPadding = EdgeInsets.symmetric(horizontal: inset);
+
+        // 会话已作废：显示冻结提示，队列只读展示，选图/上传均拒绝。
+        if (controller.sessionInvalidated) {
+          return Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  LumaSpacing.xs,
+                  inset,
+                  LumaSpacing.xs,
+                ),
+                child: LumaBanner(
+                  tone: LumaBannerTone.error,
+                  icon: Icons.cloud_off_outlined,
+                  title: '会话已切换',
+                  message: '请返回照片页重新进入上传。',
+                  actionLabel: '返回',
+                  onAction: () => unawaited(_leave()),
+                ),
+              ),
+              Expanded(
+                child: queue.isEmpty
+                    ? const SizedBox.shrink()
+                    : CustomScrollView(
                         slivers: [
                           SliverPadding(
-                            padding: LumaLayout.pagePadding(
-                              top: LumaSpacing.sm,
+                            padding: EdgeInsets.fromLTRB(
+                              inset,
+                              LumaSpacing.sm,
+                              inset,
+                              LumaSpacing.sm,
                             ),
-                            sliver: SliverList.list(
-                              children: [
-                                UploadQueueSummary(
-                                  count: controller.selectedCount,
-                                  bytes: controller.totalBytes,
-                                ),
-                                const SizedBox(height: LumaSpacing.xs),
-                              ],
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: LumaLayout.pagePaddingH,
-                            ),
-                            sliver: SliverList.builder(
-                              itemCount: queue.length,
-                              itemBuilder: (context, i) => UploadQueueTile(
-                                key: ValueKey(queue[i].image.path),
-                                entry: queue[i],
+                            sliver: SliverToBoxAdapter(
+                              child: UploadQueueSummary(
+                                count: controller.selectedCount,
+                                bytes: controller.totalBytes,
                               ),
                             ),
                           ),
+                          SliverPadding(
+                            padding: horizontalPadding,
+                            sliver: UploadQueueGridSliver(entries: queue),
+                          ),
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: LumaSpacing.lg),
+                          ),
                         ],
                       ),
+              ),
+            ],
+          );
+        }
+
+        // 来源加载中或失败：已有队列时仍在列表上方提示，不隐藏已选文件；
+        // 来源未就绪时不渲染选择器/选图按钮，防止空选。
+        if (sourcesState == UploadSourcesState.loading && queue.isEmpty) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              LumaSpacing.md,
+              inset,
+              LumaSpacing.lg,
+            ),
+            child: const UploadSourcesSkeleton(),
+          );
+        }
+
+        Widget? banner;
+        List<Source>? pickerSources;
+        var canPick = false;
+        if (sourcesState == UploadSourcesState.loading) {
+          banner = LinearProgressIndicator(
+            minHeight: 2,
+            color: surfaces.accent,
+            backgroundColor: surfaces.sunken,
+          );
+        } else if (sourcesState == UploadSourcesState.error) {
+          banner = Padding(
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              LumaSpacing.xs,
+              inset,
+              LumaSpacing.xs,
+            ),
+            child: LumaBanner(
+              tone: LumaBannerTone.error,
+              icon: Icons.cloud_off_outlined,
+              title: '媒体源刷新失败',
+              message: controller.sourcesError == null
+                  ? '请稍后重试。'
+                  : presentUserError(
+                      controller.sourcesError!,
+                      fallback: '请检查服务器连接后重试。',
                     ),
-                  ),
-          ),
-        ],
-      );
-    }
-
-    // 来源加载中或失败：已有队列时仍在列表上方提示，不隐藏已选文件；
-    // 来源未就绪时不渲染选择器/选图按钮，防止空选。
-    Widget? banner;
-    List<Source>? pickerSources;
-    var canPick = false;
-    if (sourcesState == UploadSourcesState.loading && queue.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(LumaSpacing.lg),
-        child: UploadSourcesSkeleton(),
-      );
-    }
-    if (sourcesState == UploadSourcesState.loading) {
-      banner = const LinearProgressIndicator(minHeight: 2);
-    } else if (sourcesState == UploadSourcesState.error) {
-      banner = ErrorState(
-        compact: true,
-        title: '媒体源刷新失败',
-        message: controller.sourcesError == null
-            ? '请稍后重试。'
-            : presentUserError(
-                controller.sourcesError!,
-                fallback: '请检查服务器连接后重试。',
+              actionLabel: '重试',
+              onAction: controller.refreshSources,
+            ),
+          );
+        } else {
+          pickerSources = sources ?? const [];
+          if (pickerSources.isEmpty) {
+            banner = Padding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                LumaSpacing.xs,
+                inset,
+                LumaSpacing.xs,
               ),
-        retryLabel: '重试',
-        onRetry: controller.refreshSources,
-      );
-    } else {
-      pickerSources = sources ?? const [];
-      if (pickerSources.isEmpty) {
-        banner = ErrorState(
-          compact: true,
-          title: '没有可用媒体源',
-          message: '当前账号没有可上传的媒体源。',
-          retryLabel: '重试',
-          onRetry: controller.refreshSources,
-        );
-      } else {
-        canPick = true;
-      }
-    }
-
-    return Column(
-      children: [
-        ?banner,
-        if (controller.pickError case final message?)
-          PickErrorBanner(
-            message: message,
-            onDismiss: controller.clearPickError,
-          ),
-        Expanded(
-          // 队列缩略图须惰性构建：for+children 会让所有本地图片同时活跃解码。
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: LumaLayout.contentMaxWidth,
+              child: LumaBanner(
+                tone: LumaBannerTone.error,
+                icon: Icons.cloud_off_outlined,
+                title: '没有可用媒体源',
+                message: '当前账号没有可上传的媒体源。',
+                actionLabel: '重试',
+                onAction: controller.refreshSources,
               ),
+            );
+          } else {
+            canPick = true;
+          }
+        }
+
+        return Column(
+          children: [
+            ?banner,
+            if (controller.pickError case final message?)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  inset,
+                  LumaSpacing.xs,
+                  inset,
+                  LumaSpacing.xs,
+                ),
+                child: PickErrorBanner(
+                  message: message,
+                  onDismiss: controller.clearPickError,
+                ),
+              ),
+            Expanded(
+              // 队列缩略图须惰性构建：避免所有本地图片同时解码进内存。
               child: CustomScrollView(
                 slivers: [
                   SliverPadding(
-                    padding: LumaLayout.pagePadding(top: LumaSpacing.sm),
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      LumaSpacing.sm,
+                      inset,
+                      LumaSpacing.sm,
+                    ),
                     sliver: SliverList.list(
                       children: [
                         if (pickerSources != null &&
@@ -331,49 +363,38 @@ class _ImageUploadPageState extends State<ImageUploadPage> {
                             count: controller.selectedCount,
                             bytes: controller.totalBytes,
                           ),
-                        const SizedBox(height: LumaSpacing.xs),
                       ],
                     ),
                   ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: LumaLayout.pagePaddingH,
-                    ),
-                    sliver: SliverList.builder(
-                      itemCount: queue.length,
-                      itemBuilder: (context, i) {
-                        final entry = queue[i];
-                        final canRemove =
+                  if (queue.isNotEmpty)
+                    SliverPadding(
+                      padding: horizontalPadding,
+                      sliver: UploadQueueGridSliver(
+                        entries: queue,
+                        canRemove: (entry) =>
                             !controller.uploading &&
                             (entry.status == ImageUploadStatus.pending ||
-                                entry.status == ImageUploadStatus.failed);
-                        return UploadQueueTile(
-                          key: ValueKey(entry.image.path),
-                          entry: entry,
-                          onRemove: canRemove
-                              ? () => controller.removeAt(i)
-                              : null,
-                        );
-                      },
+                                entry.status == ImageUploadStatus.failed),
+                        onRemoveAt: controller.removeAt,
+                      ),
                     ),
-                  ),
                   const SliverToBoxAdapter(
                     child: SizedBox(height: LumaSpacing.lg),
                   ),
                 ],
               ),
             ),
-          ),
-        ),
-        UploadActionBar(
-          canPick: canPick,
-          controller: controller,
-          onPick: () => unawaited(controller.pickImages()),
-          onStart: () => unawaited(controller.start()),
-          onRetry: () => unawaited(controller.retryFailed()),
-          onDone: () => unawaited(_leave()),
-        ),
-      ],
+            UploadActionBar(
+              canPick: canPick,
+              controller: controller,
+              onPick: () => unawaited(controller.pickImages()),
+              onStart: () => unawaited(controller.start()),
+              onRetry: () => unawaited(controller.retryFailed()),
+              onDone: () => unawaited(_leave()),
+            ),
+          ],
+        );
+      },
     );
   }
 }

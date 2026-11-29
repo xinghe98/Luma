@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma/core/theme.dart';
 import 'package:luma/data/models/api_managed_source.dart';
 import 'package:luma/data/models/api_source.dart';
 import 'package:luma/data/repositories/access_repository.dart';
 import 'package:luma/data/repositories/source_repository.dart';
 import 'package:luma/features/settings/library_sources_page.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
-  testWidgets('empty media sources use the page action instead of app bar', (
+  testWidgets('empty media sources use the page action instead of top bar', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: LibrarySourcesPage(
           repository: _FakeSourceRepository(const []),
           access: const UnavailableAccessRepository(),
@@ -21,15 +24,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有媒体源'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '新增媒体源'), findsOneWidget);
+    expect(find.widgetWithText(LumaButton, '新增媒体源'), findsOneWidget);
     expect(find.byTooltip('新增媒体源'), findsNothing);
   });
 
-  testWidgets('existing media sources keep the app-bar create action', (
+  testWidgets('existing media sources keep the top-bar create action', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: LibrarySourcesPage(
           repository: _FakeSourceRepository([_source()]),
           access: const UnavailableAccessRepository(),
@@ -40,6 +44,33 @@ void main() {
 
     expect(find.text('家庭影片'), findsOneWidget);
     expect(find.byTooltip('新增媒体源'), findsOneWidget);
+    expect(find.textContaining('图片库'), findsNothing);
+    expect(find.textContaining('照片'), findsOneWidget);
+  });
+
+  testWidgets('changing library kind updates source via LumaMenuButton', (
+    tester,
+  ) async {
+    final repository = _FakeSourceRepository([_source()]);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LumaTheme.light(),
+        home: LibrarySourcesPage(
+          repository: repository,
+          access: const UnavailableAccessRepository(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('用途：个人视频'), findsOneWidget);
+    await tester.tap(find.byTooltip('修改视频用途'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('电影').last);
+    await tester.pumpAndSettle();
+
+    expect(repository.updatedKind, 'movies');
+    expect(find.text('用途：电影'), findsOneWidget);
   });
 
   testWidgets('refresh failure keeps previously loaded media sources', (
@@ -47,6 +78,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: LibrarySourcesPage(
           repository: _RefreshFailingSourceRepository(),
           access: const UnavailableAccessRepository(),
@@ -60,13 +92,15 @@ void main() {
 
     expect(find.text('家庭影片'), findsOneWidget);
     expect(find.text('媒体源刷新失败'), findsOneWidget);
+    expect(find.byType(LumaBanner), findsOneWidget);
   });
 }
 
 class _FakeSourceRepository implements MutableSourceRepository {
-  const _FakeSourceRepository(this._sources);
+  _FakeSourceRepository(this._sources);
 
   final List<Source> _sources;
+  String? updatedKind;
 
   @override
   Future<ManagedSourceCreation> createManagedSource({
@@ -91,8 +125,21 @@ class _FakeSourceRepository implements MutableSourceRepository {
   Future<List<Source>> list({bool refresh = false}) async => _sources;
 
   @override
-  Future<Source> updateLibraryKind(String id, String libraryKind) =>
-      throw UnimplementedError();
+  Future<Source> updateLibraryKind(String id, String libraryKind) async {
+    updatedKind = libraryKind;
+    return Source(
+      id: id,
+      name: '家庭影片',
+      type: 'local',
+      libraryKind: libraryKind,
+      enabled: true,
+      status: 'online',
+      lastScanId: null,
+      lastSeenAt: null,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+  }
 }
 
 class _RefreshFailingSourceRepository implements MutableSourceRepository {

@@ -24,6 +24,7 @@ import 'package:luma/features/search/widgets/search_filters.dart';
 import 'package:luma/shared/interaction/tv_key_bindings.dart';
 import 'package:luma/shared/media/masonry_media_tile.dart';
 import 'package:luma/shared/media/media_card.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   for (final headerKind in ['catalog', 'collection', 'library']) {
@@ -100,17 +101,21 @@ void main() {
     await _focusWithTab(tester, tags);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('luma-menu-popup')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
-    final selected = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<CheckedPopupMenuItem<String>>();
-    expect(selected, isNotNull, reason: '方向键必须先把焦点交给实际标签选项');
+    final focusedSemantics = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<Semantics>();
+    expect(
+      focusedSemantics?.properties.label,
+      '旅行摄影素材分类标签 1',
+      reason: '方向键必须先把焦点交给实际标签选项',
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    // CheckedPopupMenuItem 播放勾选动画后才关闭菜单并提交选项。
-    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(repository.requests, hasLength(1));
-    expect(repository.filters.single.tagId, selected!.value);
+    expect(repository.filters.single.tagId, 'tag-1');
     repository.requests.single.complete(
       const MediaListPage(items: [], nextCursor: null),
     );
@@ -126,7 +131,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     final recent = find.byWidgetPredicate(
-      (widget) => widget is PopupMenuButton<int> && widget.tooltip == '最近搜索',
+      (widget) => widget is LumaMenuButton<int> && widget.tooltip == '最近搜索',
     );
     expect(recent, findsOneWidget);
     expect(find.byType(ActionChip), findsNothing);

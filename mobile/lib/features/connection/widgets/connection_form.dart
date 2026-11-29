@@ -1,14 +1,20 @@
+// 连接表单：承载地址、端口、账号密码输入、传输安全提示与主提交动作。
+// 普通端收入单张无硬框 LumaSurface 并使用 LumaTextField / LumaButton / LumaBanner；
+// TV 端保留 TvTextFieldGate + TvFieldHalo 遥控器浏览闸门与完整焦点链。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme.dart';
 import '../../../shared/layout/adaptive_action_width.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../../settings/dialogs/tv_field_halo.dart';
 import '../../shell/widgets/tv_field_gate.dart';
 import '../connection_controller.dart';
 import 'connection_notice.dart';
 
+/// 服务器连接表单，负责字段级校验、输入焦点流转与连接提交。
 class ConnectionForm extends StatefulWidget {
+  /// 创建连接表单。
   const ConnectionForm({
     super.key,
     required this.controller,
@@ -120,168 +126,294 @@ class _ConnectionFormState extends State<ConnectionForm> {
 
   @override
   Widget build(BuildContext context) {
-    // TV 焦点顺序：地址 → 端口 → 用户名 → 密码 → 立即连接；代理入口
-    // 位于表单标题旁。Next/Done 沿用既有提交；普通端维持原布局。
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final host = _tvField(
-              fieldFocusNode: _host,
-              child: TextField(
+    final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
+    final isLoading = widget.controller.isLoading;
+    final inputEnabled = widget.enabled && !isLoading;
+
+    final hostAndPort = LayoutBuilder(
+      builder: (context, constraints) {
+        final host = widget.television
+            ? _buildTvHostField(enabled: inputEnabled)
+            : LumaTextField(
                 controller: widget.hostController,
                 focusNode: _host,
                 autofocus: false,
-                enabled: widget.enabled && !widget.controller.isLoading,
+                enabled: inputEnabled,
+                label: '服务器地址',
+                hintText: '192.168.1.10',
+                prefixIcon: Icons.dns_outlined,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
-                onSubmitted: widget.television ? _submitHost : null,
-                decoration: InputDecoration(
-                  labelText: 'IP 地址',
-                  hintText: '192.168.1.10',
-                  prefixIcon: const Icon(Icons.dns_outlined),
-                  errorText: _submitted ? _hostError : null,
-                ),
-              ),
-            );
-            final port = _tvField(
-              fieldFocusNode: _port,
-              child: TextField(
+                errorText: _submitted ? _hostError : null,
+              );
+        final port = widget.television
+            ? _buildTvPortField(enabled: inputEnabled)
+            : LumaTextField(
                 controller: widget.portController,
                 focusNode: _port,
-                enabled: widget.enabled && !widget.controller.isLoading,
+                enabled: inputEnabled,
+                label: '端口',
+                hintText: '8080',
+                prefixIcon: Icons.tag_rounded,
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.next,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onSubmitted: widget.television ? _submitPort : null,
-                decoration: InputDecoration(
-                  labelText: '端口',
-                  hintText: '8080',
-                  prefixIcon: const Icon(Icons.tag_rounded),
-                  errorText: _submitted ? _portError : null,
-                ),
-              ),
-            );
-            final minRowWidth = widget.television ? 400.0 : 340.0;
-            if (constraints.maxWidth < minRowWidth ||
-                MediaQuery.textScalerOf(context).scale(18) > 25) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  host,
-                  const SizedBox(height: LumaSpacing.md),
-                  port,
-                ],
+                errorText: _submitted ? _portError : null,
               );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: host),
-                const SizedBox(width: LumaSpacing.sm),
-                Expanded(flex: 2, child: port),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: LumaSpacing.md),
-        _tvField(
-          fieldFocusNode: _username,
-          child: TextField(
+        final minRowWidth = widget.television ? 400.0 : 340.0;
+        if (constraints.maxWidth < minRowWidth ||
+            MediaQuery.textScalerOf(context).scale(18) > 25) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              host,
+              const SizedBox(height: LumaSpacing.md),
+              port,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 3, child: host),
+            const SizedBox(width: LumaSpacing.sm),
+            Expanded(flex: 2, child: port),
+          ],
+        );
+      },
+    );
+
+    final usernameField = widget.television
+        ? _buildTvUsernameField(enabled: inputEnabled)
+        : LumaTextField(
             controller: widget.usernameController,
             focusNode: _username,
-            enabled: widget.enabled && !widget.controller.isLoading,
+            enabled: inputEnabled,
+            label: '用户名',
+            prefixIcon: Icons.person_outline_rounded,
             textInputAction: TextInputAction.next,
             autocorrect: false,
             enableSuggestions: false,
-            onSubmitted: widget.television ? _submitUsername : null,
-            decoration: const InputDecoration(
-              labelText: '用户名',
-              prefixIcon: Icon(Icons.person_outline_rounded),
-            ),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.md),
-        _tvField(
-          fieldFocusNode: _password,
-          child: TextField(
+          );
+
+    final passwordField = widget.television
+        ? _buildTvPasswordField(enabled: inputEnabled, isLoading: isLoading)
+        : LumaTextField(
             controller: widget.passwordController,
             focusNode: _password,
-            enabled: widget.enabled && !widget.controller.isLoading,
+            enabled: inputEnabled,
+            label: '密码',
+            prefixIcon: Icons.lock_outline_rounded,
             obscureText: true,
+            showPasswordToggle: true,
             textInputAction: TextInputAction.done,
             autocorrect: false,
             enableSuggestions: false,
-            onSubmitted: widget.controller.isLoading
-                ? null
-                : (_) => _handleConnect(),
-            decoration: const InputDecoration(
-              labelText: '密码',
-              prefixIcon: Icon(Icons.lock_outline_rounded),
-            ),
+            onSubmitted: isLoading ? null : (_) => _handleConnect(),
+          );
+
+    // 传输安全说明保持柔和中性色，未出错时不使用错误红。
+    final transportHint = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(
+            widget.proxied
+                ? Icons.shield_outlined
+                : Icons.lock_open_rounded,
+            size: 15,
+            color: surfaces.muted,
           ),
         ),
-        const SizedBox(height: LumaSpacing.sm),
-        Text(
-          widget.proxied
-              ? '用户名和密码将通过 VMess 通道发送到内网服务器。'
-              : '当前服务器使用 HTTP，用户名和密码仅应在可信局域网内传输。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: widget.proxied
-                ? Theme.of(context).colorScheme.onSurfaceVariant
-                : Theme.of(context).colorScheme.error,
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.md),
-        AdaptiveActionWidth(
-          maxWidth: widget.television ? 520 : LumaLayout.actionMaxWidth,
-          child: FilledButton.icon(
-            style: widget.television
-                ? FilledButton.styleFrom(
-                    minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-                  )
-                : null,
-            focusNode: widget.connectFocusNode,
-            onPressed: !widget.enabled || widget.controller.isLoading
-                ? null
-                : _handleConnect,
-            icon: widget.controller.isLoading
-                ? SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Theme.of(context).colorScheme.onPrimary,
-                    ),
-                  )
-                : const Icon(Icons.link_rounded),
-            label: Text(widget.controller.isLoading ? '正在连接' : '立即连接'),
-          ),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: AnimatedSwitcher(
-            duration: LumaMotion.forContext(context, LumaMotion.normal),
-            switchInCurve: LumaMotion.standard,
-            switchOutCurve: LumaMotion.standard,
-            child: widget.controller.message == null
-                ? const SizedBox(height: 48)
-                : ConnectionNotice(
-                    key: ValueKey(widget.controller.message),
-                    phase: widget.controller.phase,
-                    message: widget.controller.message!,
-                  ),
+        const SizedBox(width: LumaSpacing.xs),
+        Expanded(
+          child: Text(
+            widget.proxied
+                ? '用户名和密码将通过 VMess 通道发送到内网服务器。'
+                : '当前服务器使用 HTTP，用户名和密码仅应在可信局域网内传输。',
+            style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
           ),
         ),
       ],
     );
+
+    final submitAction = widget.television
+        ? AdaptiveActionWidth(
+            maxWidth: 520,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: LumaTvLayout.controlMinHeight,
+              ),
+              child: LumaButton(
+                label: isLoading ? '正在连接' : '立即连接',
+                icon: Icons.link_rounded,
+                size: LumaButtonSize.large,
+                expand: true,
+                loading: isLoading,
+                focusNode: widget.connectFocusNode,
+                focusBorderWidth: LumaTvLayout.focusStroke,
+                onPressed: !widget.enabled || isLoading ? null : _handleConnect,
+              ),
+            ),
+          )
+        : LumaButton(
+            label: isLoading ? '正在连接' : '立即连接',
+            icon: Icons.link_rounded,
+            size: LumaButtonSize.large,
+            expand: true,
+            loading: isLoading,
+            onPressed: !widget.enabled || isLoading ? null : _handleConnect,
+          );
+
+    final fieldsAndAction = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        hostAndPort,
+        const SizedBox(height: LumaSpacing.md),
+        usernameField,
+        const SizedBox(height: LumaSpacing.md),
+        passwordField,
+        const SizedBox(height: LumaSpacing.sm),
+        transportHint,
+        const SizedBox(height: LumaSpacing.md),
+        submitAction,
+      ],
+    );
+
+    final noticeChild = widget.controller.message == null
+        ? const SizedBox.shrink(key: ValueKey('connection-notice-empty'))
+        : Padding(
+            key: ValueKey(widget.controller.message),
+            padding: const EdgeInsets.only(top: LumaSpacing.sm),
+            child: ConnectionNotice(
+              phase: widget.controller.phase,
+              message: widget.controller.message!,
+            ),
+          );
+
+    final noticeSlot = AnimatedSize(
+      duration: LumaMotion.forContext(context, LumaMotion.normal),
+      curve: LumaMotion.standard,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: LumaMotion.forContext(context, LumaMotion.normal),
+        switchInCurve: LumaMotion.standard,
+        switchOutCurve: LumaMotion.standard,
+        child: noticeChild,
+      ),
+    );
+
+    // TV 焦点顺序：地址 → 端口 → 用户名 → 密码 → 立即连接；代理入口位于表单标题旁。
+    if (widget.television) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [fieldsAndAction, noticeSlot],
+      );
+    }
+
+    // 普通端将输入与主按钮收入单张无硬框 LumaSurface；状态横幅落于卡片下方的画布层。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 360;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LumaSurface(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? LumaSpacing.md : LumaSpacing.lg,
+                vertical: LumaSpacing.md,
+              ),
+              child: fieldsAndAction,
+            ),
+            noticeSlot,
+          ],
+        );
+      },
+    );
   }
 
-  /// TV：字段包一层浏览闸门，闸门持焦点时描边并确保字段可见；
-  /// 普通端原样返回，不引入额外焦点层。
+  Widget _buildTvHostField({required bool enabled}) => _tvField(
+    fieldFocusNode: _host,
+    child: TextField(
+      controller: widget.hostController,
+      focusNode: _host,
+      autofocus: false,
+      enabled: enabled,
+      keyboardType: TextInputType.url,
+      textInputAction: TextInputAction.next,
+      autocorrect: false,
+      onSubmitted: _submitHost,
+      decoration: InputDecoration(
+        labelText: '服务器地址',
+        hintText: '192.168.1.10',
+        prefixIcon: const Icon(Icons.dns_outlined),
+        errorText: _submitted ? _hostError : null,
+      ),
+    ),
+  );
+
+  Widget _buildTvPortField({required bool enabled}) => _tvField(
+    fieldFocusNode: _port,
+    child: TextField(
+      controller: widget.portController,
+      focusNode: _port,
+      enabled: enabled,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.next,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onSubmitted: _submitPort,
+      decoration: InputDecoration(
+        labelText: '端口',
+        hintText: '8080',
+        prefixIcon: const Icon(Icons.tag_rounded),
+        errorText: _submitted ? _portError : null,
+      ),
+    ),
+  );
+
+  Widget _buildTvUsernameField({required bool enabled}) => _tvField(
+    fieldFocusNode: _username,
+    child: TextField(
+      controller: widget.usernameController,
+      focusNode: _username,
+      enabled: enabled,
+      textInputAction: TextInputAction.next,
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: _submitUsername,
+      decoration: const InputDecoration(
+        labelText: '用户名',
+        prefixIcon: Icon(Icons.person_outline_rounded),
+      ),
+    ),
+  );
+
+  Widget _buildTvPasswordField({
+    required bool enabled,
+    required bool isLoading,
+  }) => _tvField(
+    fieldFocusNode: _password,
+    child: TextField(
+      controller: widget.passwordController,
+      focusNode: _password,
+      enabled: enabled,
+      obscureText: true,
+      textInputAction: TextInputAction.done,
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: isLoading ? null : (_) => _handleConnect(),
+      decoration: const InputDecoration(
+        labelText: '密码',
+        prefixIcon: Icon(Icons.lock_outline_rounded),
+      ),
+    ),
+  );
+
+  /// TV：字段包一层浏览闸门，闸门持焦点时描边并确保字段可见。
   Widget _tvField({required FocusNode fieldFocusNode, required Widget child}) {
-    if (!widget.television) return child;
     return TvTextFieldGate(
       fieldFocusNode: fieldFocusNode,
       autofocus: identical(fieldFocusNode, _host),

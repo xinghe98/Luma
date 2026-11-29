@@ -1,4 +1,5 @@
-// 成员详情页面管理账号状态、来源授权、密码重置和登录设备。
+// 成员详情页面：在 720dp 限宽 LumaPage 内管理账号启停状态、媒体源授权、密码重置与已登录设备。
+// 协同 AccessRepository、SourceRepository、LoginSessionTile 与 showConfirmationDialog 完成变更。
 import 'package:flutter/material.dart';
 
 import '../../../core/extensions.dart';
@@ -7,25 +8,32 @@ import '../../../data/models/api_access.dart';
 import '../../../data/models/api_source.dart';
 import '../../../data/repositories/access_repository.dart';
 import '../../../data/repositories/source_repository.dart';
-import '../../../shared/layout/adaptive_action_width.dart';
-import '../../../shared/layout/constrained_page_list.dart';
-import '../../../shared/layout/section_header.dart';
+import '../../../shared/library/library_kind_presentation.dart';
 import '../../../shared/states/empty_state.dart';
-import '../../../shared/states/error_state.dart';
 import '../../../shared/states/skeleton.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../dialogs/confirmation_dialog.dart';
 import 'access_widgets.dart';
 
+/// 管理员成员详情页，负责调整单个成员的登录状态、密码、媒体源权限及已登录设备。
 class MemberDetailPage extends StatefulWidget {
+  /// 创建成员详情页。
   const MemberDetailPage({
     super.key,
     required this.access,
     required this.sources,
     required this.user,
   });
+
+  /// 成员与会话访问控制仓储。
   final AccessRepository access;
+
+  /// 媒体源仓储，用于拉取全部可授权目录。
   final SourceRepository sources;
+
+  /// 进入页面时已知的成员模型，用于首帧即时渲染。
   final AccessUser user;
+
   @override
   State<MemberDetailPage> createState() => _MemberDetailPageState();
 }
@@ -38,6 +46,7 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
   Object? _error;
   final _saving = <String>{};
   bool _savingUser = false;
+
   @override
   void initState() {
     super.initState();
@@ -46,103 +55,213 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
   }
 
   bool get _busy => _savingUser || _saving.isNotEmpty;
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(_user.name),
+  Widget build(BuildContext context) {
+    final title = _user.name.isNotEmpty ? _user.name : _user.username;
+    final topBar = LumaTopBar.detail(
+      title: title,
       actions: [
-        IconButton(
+        LumaIconButton(
+          icon: Icons.refresh_rounded,
           tooltip: '刷新',
+          variant: LumaIconButtonVariant.ghost,
           onPressed: _busy ? null : _load,
-          icon: const Icon(Icons.refresh_rounded),
         ),
       ],
-    ),
-    body: _body(),
-  );
-  Widget _body() {
+    );
+
     if (_sources == null || _sessions == null) {
       if (_error != null) {
-        return EmptyState(
-          icon: Icons.cloud_off_outlined,
-          title: '无法读取成员资料',
-          message: '请检查服务器连接后重试。',
-          action: FilledButton.icon(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('重新加载'),
+        return LumaPage(
+          width: LumaPageWidth.compact,
+          topBar: topBar,
+          child: EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: '无法读取成员资料',
+            message: '请检查服务器连接后重试。',
+            action: LumaButton(
+              icon: Icons.refresh_rounded,
+              label: '重新加载',
+              onPressed: _load,
+            ),
           ),
         );
       }
-      return const SettingsListSkeleton(items: 4);
+      return LumaPage(
+        width: LumaPageWidth.compact,
+        applyHorizontalPadding: false,
+        topBar: topBar,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: LumaLayout.settingsMaxWidth,
+            ),
+            child: const SettingsListSkeleton(items: 4),
+          ),
+        ),
+      );
     }
-    return ConstrainedPageList(
-      padding: LumaLayout.pagePadding(top: LumaSpacing.sm),
-      children: [
-        if (_error != null)
-          ErrorState(
-            compact: true,
-            title: '成员资料刷新失败',
-            message: '当前仍显示上次成功加载的资料。',
-            retryLabel: '重试刷新',
-            onRetry: _load,
-          ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            _user.isAdmin
-                ? Icons.admin_panel_settings_outlined
-                : Icons.person_outline_rounded,
-          ),
-          title: Text(_user.name),
-          subtitle: Text(
-            '@${_user.username} · ${_user.enabled ? '已启用' : '已停用'}',
+
+    final surfaces = context.lumaSurfaces;
+    return LumaPage.slivers(
+      width: LumaPageWidth.compact,
+      topBar: topBar,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: LumaSpacing.xs),
+              if (_error != null) ...[
+                LumaBanner(
+                  tone: LumaBannerTone.error,
+                  title: '成员资料刷新失败',
+                  message: '当前仍显示上次成功加载的资料。',
+                  actionLabel: '重试刷新',
+                  onAction: _load,
+                ),
+                const SizedBox(height: LumaSpacing.md),
+              ],
+              LumaGroup(
+                title: '账号与安全',
+                children: [
+                  LumaTile(
+                    icon: _user.isAdmin
+                        ? Icons.admin_panel_settings_outlined
+                        : Icons.person_outline_rounded,
+                    iconAccent: _user.isAdmin,
+                    title: _user.name,
+                    subtitle: '@${_user.username}',
+                    trailingValue: _user.isAdmin
+                        ? '管理员'
+                        : (_user.enabled ? '已启用' : '已停用'),
+                  ),
+                  if (!_user.isAdmin)
+                    LumaTile(
+                      icon: Icons.verified_user_outlined,
+                      title: '允许成员登录',
+                      subtitle: _user.enabled
+                          ? '关闭后会撤销全部已登录设备'
+                          : '当前已停用，开启后成员可重新登录',
+                      enabled: !_busy,
+                      onTap: _busy ? null : () => _setEnabled(!_user.enabled),
+                      trailing: ExcludeFocus(
+                        child: LumaSwitch(
+                          value: _user.enabled,
+                          semanticsLabel: '允许成员登录',
+                          onChanged: _busy ? null : _setEnabled,
+                        ),
+                      ),
+                    ),
+                  LumaTile(
+                    icon: Icons.lock_reset_outlined,
+                    title: '重置密码',
+                    subtitle: '重置后所有已登录设备会退出登录',
+                    showChevron: true,
+                    enabled: !_busy,
+                    onTap: _busy ? null : _resetPassword,
+                  ),
+                ],
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              LumaGroup(
+                title: '媒体源访问',
+                children: _user.isAdmin
+                    ? const [
+                        LumaTile(
+                          icon: Icons.folder_copy_outlined,
+                          title: '全部媒体源',
+                          subtitle: '管理员始终可以访问全部媒体源。',
+                        ),
+                      ]
+                    : _sources!.isEmpty
+                    ? const [
+                        LumaTile(
+                          icon: Icons.folder_off_outlined,
+                          title: '暂无媒体源',
+                          subtitle: '添加媒体源后可在此分配成员访问权限。',
+                        ),
+                      ]
+                    : [
+                        for (final source in _sources!)
+                          LumaTile(
+                            icon: LibraryKindPresentation.icon(
+                              source.libraryKind,
+                            ),
+                            title: source.name,
+                            subtitle: LibraryKindPresentation.label(
+                              source.libraryKind,
+                            ),
+                            enabled: !_busy,
+                            onTap: _busy
+                                ? null
+                                : () => _changeGrant(
+                                    source.id,
+                                    !_grants.contains(source.id),
+                                  ),
+                            trailing: _saving.contains(source.id)
+                                ? SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: surfaces.accent,
+                                    ),
+                                  )
+                                : ExcludeFocus(
+                                    child: LumaSwitch(
+                                      value: _grants.contains(source.id),
+                                      semanticsLabel: source.name,
+                                      onChanged: _busy
+                                          ? null
+                                          : (value) =>
+                                                _changeGrant(source.id, value),
+                                    ),
+                                  ),
+                          ),
+                      ],
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              LumaGroup(
+                title: '登录设备',
+                children: _sessions!.isEmpty
+                    ? const [
+                        LumaTile(
+                          icon: Icons.devices_outlined,
+                          title: '尚无登录设备',
+                          subtitle: '成员登录后设备会显示在这里。',
+                        ),
+                      ]
+                    : [
+                        for (final session in _sessions!)
+                          LoginSessionTile(
+                            session: session,
+                            revoking: _saving.contains(session.id),
+                            onRevoke: _busy
+                                ? null
+                                : () => _revokeSession(session),
+                          ),
+                      ],
+              ),
+              if (!_user.isAdmin && _user.enabled) ...[
+                const SizedBox(height: LumaSpacing.xl),
+                LumaGroup(
+                  children: [
+                    LumaTile(
+                      icon: Icons.person_off_outlined,
+                      title: '停用此成员',
+                      subtitle: '停用后该成员将无法登录，已登录设备会失效',
+                      destructive: true,
+                      enabled: !_busy,
+                      onTap: _busy ? null : () => _setEnabled(false),
+                    ),
+                  ],
+                ),
+              ],
+            ],
           ),
         ),
-        if (!_user.isAdmin)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('允许成员登录'),
-            value: _user.enabled,
-            onChanged: _busy ? null : _setEnabled,
-          ),
-        const SizedBox(height: LumaSpacing.md),
-        AdaptiveActionWidth(
-          maxWidth: LumaLayout.shortActionMaxWidth,
-          child: FilledButton.tonalIcon(
-            onPressed: _busy ? null : _resetPassword,
-            icon: const Icon(Icons.lock_reset_outlined),
-            label: const Text('重置密码'),
-          ),
-        ),
-        const SizedBox(height: LumaSpacing.xl),
-        const SectionHeader(title: '媒体源访问'),
-        if (_user.isAdmin)
-          const Text('管理员始终可以访问全部媒体源。')
-        else
-          ..._sources!.map(
-            (source) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _grants.contains(source.id),
-              onChanged: _busy
-                  ? null
-                  : (value) => _changeGrant(source.id, value == true),
-              title: Text(source.name),
-            ),
-          ),
-        const SizedBox(height: LumaSpacing.xl),
-        const SectionHeader(title: '登录设备'),
-        if (_sessions!.isEmpty)
-          const Text('尚无登录设备。')
-        else
-          ..._sessions!.map(
-            (session) => LoginSessionTile(
-              session: session,
-              revoking: _saving.contains(session.id),
-              onRevoke: _busy ? null : () => _revokeSession(session),
-            ),
-          ),
       ],
     );
   }
@@ -249,11 +368,11 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
   }
 
   Future<void> _resetPassword() async {
-    final next = await showDialog<String>(
-      context: context,
-      // 取消或点遮罩后立即移除遮罩，避免退场动画与 controller 生命周期冲突。
-      animationStyle: AnimationStyle.noAnimation,
-      builder: (_) => const _ResetPasswordDialog(),
+    final next = await showLumaSheet<String>(
+      context,
+      title: '重置密码',
+      subtitle: '重置后成员所有已登录设备会退出登录。',
+      builder: (_) => const _ResetPasswordSheet(),
     );
     if (!mounted || next == null) return;
     setState(() => _savingUser = true);
@@ -275,19 +394,17 @@ class _MemberDetailPageState extends State<MemberDetailPage> {
   }
 }
 
-/// 重置密码弹窗；自行持有输入控制器，在 State.dispose 中释放。
-class _ResetPasswordDialog extends StatefulWidget {
-  const _ResetPasswordDialog();
+/// 重置密码弹层内容；自行持有输入控制器，在 State.dispose 中释放。
+class _ResetPasswordSheet extends StatefulWidget {
+  const _ResetPasswordSheet();
 
   @override
-  State<_ResetPasswordDialog> createState() => _ResetPasswordDialogState();
+  State<_ResetPasswordSheet> createState() => _ResetPasswordSheetState();
 }
 
-class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
+class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
   late final TextEditingController _password;
   late final TextEditingController _confirmation;
-  bool _passwordVisible = false;
-  bool _confirmationVisible = false;
   bool _submitted = false;
   String? _passwordError;
   String? _confirmationError;
@@ -306,7 +423,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
     super.dispose();
   }
 
-  /// 校验两次密码一致且长度足够后关闭弹窗并返回新密码；错误显示在字段下方。
+  /// 校验两次密码一致且长度足够后关闭弹层并返回新密码；错误显示在字段下方。
   void _confirm() {
     final password = _password.text;
     final confirmation = _confirmation.text;
@@ -323,69 +440,54 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('重置密码'),
-    content: Column(
+  Widget build(BuildContext context) {
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        LumaTextField(
           controller: _password,
+          label: '新密码',
+          helperText: '10 至 128 个字符',
+          errorText: _submitted ? _passwordError : null,
           maxLength: 128,
-          obscureText: !_passwordVisible,
+          obscureText: true,
+          showPasswordToggle: true,
           autofocus: true,
           autocorrect: false,
           enableSuggestions: false,
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: '新密码',
-            helperText: '10 至 128 个字符',
-            errorText: _submitted ? _passwordError : null,
-            suffixIcon: IconButton(
-              tooltip: _passwordVisible ? '隐藏密码' : '显示密码',
-              icon: Icon(
-                _passwordVisible
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
-              ),
-              onPressed: () =>
-                  setState(() => _passwordVisible = !_passwordVisible),
-            ),
-          ),
         ),
-        const SizedBox(height: LumaSpacing.sm),
-        TextField(
+        const SizedBox(height: LumaSpacing.md),
+        LumaTextField(
           controller: _confirmation,
-          obscureText: !_confirmationVisible,
+          label: '确认密码',
+          errorText: _submitted ? _confirmationError : null,
+          obscureText: true,
+          showPasswordToggle: true,
           autocorrect: false,
           enableSuggestions: false,
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.done,
-          decoration: InputDecoration(
-            labelText: '确认密码',
-            errorText: _submitted ? _confirmationError : null,
-            suffixIcon: IconButton(
-              tooltip: _confirmationVisible ? '隐藏密码' : '显示密码',
-              icon: Icon(
-                _confirmationVisible
-                    ? Icons.visibility_off_rounded
-                    : Icons.visibility_rounded,
-              ),
-              onPressed: () =>
-                  setState(() => _confirmationVisible = !_confirmationVisible),
-            ),
-          ),
           onSubmitted: (_) => _confirm(),
         ),
+        const SizedBox(height: LumaSpacing.lg),
+        LumaButton(
+          label: '确认',
+          size: LumaButtonSize.large,
+          expand: true,
+          onPressed: _confirm,
+        ),
+        const SizedBox(height: LumaSpacing.xs),
+        LumaButton(
+          label: '取消',
+          variant: LumaButtonVariant.ghost,
+          size: LumaButtonSize.medium,
+          expand: true,
+          onPressed: () => Navigator.pop(context),
+        ),
       ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: _confirm, child: const Text('确认')),
-    ],
-  );
+    );
+  }
 }

@@ -13,12 +13,17 @@ import 'package:luma/features/player/player_interaction_controller.dart';
 import 'package:luma/features/player/player_selection_controller.dart';
 import 'package:luma/features/player/widgets/player_scene.dart';
 import 'package:luma/features/player/widgets/player_selection_sheet.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 import 'package:media_kit/media_kit.dart';
+
+const _lumaDialogKey = ValueKey('luma-sheet-dialog');
+const _lumaBottomKey = ValueKey('luma-sheet-bottom');
 
 void main() {
   for (final size in [
     const Size(320, 640),
     const Size(390, 844),
+    const Size(844, 390),
     const Size(768, 1024),
     const Size(1024, 768),
     const Size(960, 640),
@@ -39,7 +44,7 @@ void main() {
           harness,
           selection,
           dark: dark,
-          textScale: 1.5,
+          textScale: size.height < 420 ? 1.0 : 1.5,
         );
         for (final tooltip in ['选集', '清晰度', '字幕', '音轨', '播放速度']) {
           final target = find.byTooltip(tooltip);
@@ -50,26 +55,54 @@ void main() {
           expect(rect.height, greaterThanOrEqualTo(48));
           expect(target.hitTestable(), findsOneWidget);
         }
+        // 底部工具栏中文文字胶囊与语义清晰度文字清晰呈现。
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('player-episodes-button')),
+            matching: find.text('选集'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('player-quality-button')),
+            matching: find.text('4K'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('字幕'), findsOneWidget);
+        expect(find.text('音轨'), findsOneWidget);
+        expect(find.text('1.0×'), findsOneWidget);
         expect(tester.takeException(), isNull);
+
         await tester.tap(find.byKey(const ValueKey('player-episodes-button')));
         await tester.pumpAndSettle();
-        if (size.width >= LumaLayout.navigationRailBreakpoint) {
-          expect(find.byType(Dialog), findsOneWidget);
+        if (size.width >= LumaLayout.actionWidthBreakpoint) {
+          expect(find.byKey(_lumaDialogKey), findsOneWidget);
+          expect(find.byKey(_lumaBottomKey), findsNothing);
+          expect(
+            tester.getSize(find.byKey(_lumaDialogKey)).width,
+            lessThanOrEqualTo(560),
+          );
           expect(
             tester.getSize(find.byType(PlayerSelectionPanel)).width,
             lessThanOrEqualTo(560),
           );
         } else {
-          expect(find.byType(BottomSheet), findsOneWidget);
-          expect(find.byType(Dialog), findsNothing);
+          expect(find.byKey(_lumaBottomKey), findsOneWidget);
+          expect(find.byKey(_lumaDialogKey), findsNothing);
         }
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(ChoiceChip), findsNothing);
+
         final second = find.byKey(const ValueKey('player-choice-e-2'));
         expect(second.hitTestable(), findsOneWidget);
         expect(tester.getRect(second).right, lessThanOrEqualTo(size.width));
         await tester.tap(second);
         await tester.pumpAndSettle();
-        expect(find.byType(Dialog), findsNothing);
-        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byKey(_lumaDialogKey), findsNothing);
+        expect(find.byKey(_lumaBottomKey), findsNothing);
         expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
         expect(tester.takeException(), isNull);
         await _dispose(tester, harness, selection);
@@ -85,10 +118,12 @@ void main() {
     expect(find.byKey(const ValueKey('player-episodes-button')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('player-quality-button')));
     await tester.pumpAndSettle();
+    expect(find.byKey(_lumaDialogKey), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsNothing);
+    expect(find.byKey(_lumaDialogKey), findsNothing);
+    expect(selection.selectedQualityMediaId, 'q-2');
     await tester.tap(find.byKey(const ValueKey('player-quality-button')));
     await tester.pumpAndSettle();
     final second = find.byKey(const ValueKey('player-choice-q-2'));
@@ -96,6 +131,7 @@ void main() {
     expect(tester.takeException(), isNull, reason: '清晰度面板不应抛出异常');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    expect(find.byKey(_lumaDialogKey), findsNothing);
     expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
     await _dispose(tester, harness, selection);
   });
@@ -107,7 +143,10 @@ void main() {
     await _pumpScene(tester, harness, selection);
     await tester.tap(find.byKey(const ValueKey('player-episodes-button')));
     await tester.pumpAndSettle();
+    expect(find.byKey(_lumaBottomKey), findsOneWidget);
     expect(find.text('无法读取最新剧集'), findsOneWidget);
+    expect(find.byType(TextButton), findsNothing);
+    expect(find.widgetWithText(LumaButton, '重试'), findsOneWidget);
     expect(find.byKey(const ValueKey('player-choice-e-2')), findsOneWidget);
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
@@ -115,10 +154,11 @@ void main() {
     selection.rejectSelection = true;
     await tester.tap(find.byKey(const ValueKey('player-choice-e-2')));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byKey(_lumaBottomKey), findsOneWidget);
     expect(find.text('所选媒体不可用'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
+    expect(find.byKey(_lumaBottomKey), findsNothing);
     expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
     expect(
       find.byKey(const ValueKey('player-episodes-button')).hitTestable(),
@@ -127,45 +167,69 @@ void main() {
     await _dispose(tester, harness, selection);
   });
 
-  testWidgets('手机选集网格展示集数与进度，分段 chip 切换区间', (tester) async {
+  testWidgets('手机选集网格展示集数与进度，分段 LumaPill 切换区间', (tester) async {
     final harness = _Harness();
-    final selection = _SelectionState();
+    final selection = _SelectionState()..multiSeason = true;
     _setViewport(tester, const Size(390, 844), 1);
     await _pumpScene(tester, harness, selection);
     await tester.tap(find.byKey(const ValueKey('player-episodes-button')));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byKey(_lumaBottomKey), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.byType(LumaPill), findsNWidgets(2));
     // 集数以网格数字呈现；当前集带「正在播放」副标题，另一集有进度条。
     expect(find.text('1'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(find.text('正在播放'), findsOneWidget);
     expect(find.text('第二集'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey('player-choice-e-2')));
+
+    // 点击第二季分段胶囊切换可见集数网格。
+    await tester.tap(find.widgetWithText(LumaPill, '第 2 季'));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
-    expect(selection.selectedEpisodeMediaId, 'e-2');
+    expect(find.byKey(const ValueKey('player-choice-s2-e1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('player-choice-s2-e1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_lumaBottomKey), findsNothing);
+    expect(selection.selectedEpisodeMediaId, 's2-e1');
     await _dispose(tester, harness, selection);
   });
 
-  testWidgets('倍速打开底部抽屉网格并回传档位', (tester) async {
-    final harness = _Harness();
-    final selection = _SelectionState();
-    _setViewport(tester, const Size(390, 844), 1);
-    await _pumpScene(tester, harness, selection);
-    await tester.tap(find.byTooltip('播放速度'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.text('倍速'), findsOneWidget);
-    for (final speed in [0.5, 1.0, 1.25, 1.5, 2.0]) {
-      expect(find.byKey(ValueKey('player-speed-$speed')), findsOneWidget);
+  testWidgets('倍速打开自适应 LumaSheet 网格并回传档位（手机抽屉与桌面弹窗）', (tester) async {
+    for (final spec in [
+      (size: const Size(390, 844), expectDialog: false),
+      (size: const Size(1280, 800), expectDialog: true),
+    ]) {
+      final harness = _Harness();
+      final selection = _SelectionState();
+      _setViewport(tester, spec.size, 1);
+      await _pumpScene(tester, harness, selection);
+      await tester.tap(find.byTooltip('播放速度'));
+      await tester.pumpAndSettle();
+      if (spec.expectDialog) {
+        expect(find.byKey(_lumaDialogKey), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(_lumaDialogKey)).width,
+          lessThanOrEqualTo(420),
+        );
+      } else {
+        expect(find.byKey(_lumaBottomKey), findsOneWidget);
+      }
+      expect(find.text('倍速'), findsOneWidget);
+      for (final speed in [0.5, 1.0, 1.25, 1.5, 2.0]) {
+        final pill = find.byKey(ValueKey('player-speed-$speed'));
+        expect(pill, findsOneWidget);
+        expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(find.byKey(const ValueKey('player-speed-1.5')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_lumaDialogKey), findsNothing);
+      expect(find.byKey(_lumaBottomKey), findsNothing);
+      expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _dispose(tester, harness, selection);
     }
-    await tester.tap(find.byKey(const ValueKey('player-speed-1.5')));
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
-    expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
-    expect(tester.takeException(), isNull);
-    await _dispose(tester, harness, selection);
   });
 
   testWidgets('系统返回关闭手机选择面板后没有残留遮罩', (tester) async {
@@ -175,9 +239,10 @@ void main() {
     await _pumpScene(tester, harness, selection);
     await tester.tap(find.byKey(const ValueKey('player-quality-button')));
     await tester.pumpAndSettle();
+    expect(find.byKey(_lumaBottomKey), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byKey(_lumaBottomKey), findsNothing);
     expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
     await _dispose(tester, harness, selection);
   });
@@ -213,6 +278,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('player-episodes-button')));
       }
       await tester.pumpAndSettle();
+      expect(find.byKey(_lumaDialogKey), findsOneWidget);
       expect(find.byType(PlayerSelectionPanel), findsOneWidget);
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
@@ -314,16 +380,17 @@ class _SelectionState extends ChangeNotifier
   @override
   String selectedQualityMediaId = 'q-1';
   bool rejectSelection = false;
+  bool multiSeason = false;
   @override
-  List<PlayerMediaChoice> get episodes => const [
-    PlayerMediaChoice(
+  List<PlayerMediaChoice> get episodes => [
+    const PlayerMediaChoice(
       mediaId: 'e-1',
       label: '第 1 季 第 1 集',
       season: 1,
       episode: 1,
       title: '第一集',
     ),
-    PlayerMediaChoice(
+    const PlayerMediaChoice(
       mediaId: 'e-2',
       label: '第 1 季 第 2 集',
       season: 1,
@@ -332,6 +399,14 @@ class _SelectionState extends ChangeNotifier
       progressMs: 30000,
       durationMs: 120000,
     ),
+    if (multiSeason)
+      const PlayerMediaChoice(
+        mediaId: 's2-e1',
+        label: '第 2 季 第 1 集',
+        season: 2,
+        episode: 1,
+        title: '新篇章',
+      ),
   ];
   @override
   List<PlayerMediaChoice> get qualities => const [

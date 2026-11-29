@@ -209,7 +209,10 @@ void main() {
       expect(find.text('播放速度'), findsOneWidget);
       final selectedChoice = Focus.of(
         tester.element(
-          find.descendant(of: find.byType(Dialog), matching: find.text('1.0x')),
+          find.descendant(
+            of: find.byKey(const ValueKey('luma-sheet-dialog')),
+            matching: find.text('1.0x'),
+          ),
         ),
       );
       expect(selectedChoice.hasFocus, isTrue);

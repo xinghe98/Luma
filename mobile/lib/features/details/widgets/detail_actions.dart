@@ -1,3 +1,5 @@
+// 详情页主次动作条：以 LumaButton 与 LumaIconButton 呈现播放/查看大图、从头播放、收藏与删除。
+// 普通端主按钮使用 L 档胶囊并按播放态点亮暖琥珀播放三角；TV 端保持 >= 56dp 可聚焦按钮与首焦点衔接。
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,9 +10,12 @@ import '../../../data/models/media_item.dart';
 import '../../../data/models/media_types.dart';
 import '../../../features/shell/app_destination.dart';
 import '../../../shared/layout/adaptive_action_width.dart';
+import '../../../shared/media/image_delete_dialog.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../details_controller.dart';
 import '../dialogs/image_preview_dialog.dart';
 
+/// 详情主操作与次操作区，服务于普通端详情页与 TV 详情首屏。
 class DetailActions extends StatelessWidget {
   const DetailActions({
     super.key,
@@ -22,7 +27,7 @@ class DetailActions extends StatelessWidget {
 
   final DetailsController controller;
 
-  /// TV：收藏改为带文字的可见按钮（≥56dp），主操作在首次有效内容时获焦。
+  /// TV：收藏改为带文字的可见按钮（>= 56dp），主操作在首次有效内容时获焦。
   final bool television;
 
   /// TV 首次有效内容聚焦主播放；不可播放时由详情页落在收藏。
@@ -35,102 +40,140 @@ class DetailActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = controller.item;
     if (item == null) return const SizedBox.shrink();
-    final canPlay = item.type != MediaType.video || item.status == 'ready';
-    final favoriteButton = television
-        // TV：带文字的可见收藏按钮，最小高度与控件规格一致；
-        // 不可播放时 TV 首焦点落在收藏按钮上。
-        ? OutlinedButton.icon(
-            key: const ValueKey('detail-favorite-action'),
-            focusNode: canPlay ? null : connectFocusNode,
-            onFocusChange: _revealAction,
-            autofocus: autofocusPrimary && !canPlay,
-            onPressed: () => _toggleFavorite(context, item),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-            ),
-            icon: Icon(
-              item.isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-            ),
-            label: Text(item.isFavorite ? '已收藏' : '收藏'),
-          )
-        : SizedBox.square(
-            key: const ValueKey('detail-favorite-action'),
-            dimension: LumaLayout.minTapTarget,
-            child: IconButton.outlined(
-              tooltip: item.isFavorite ? '取消收藏' : '收藏',
-              onPressed: () => _toggleFavorite(context, item),
-              isSelected: item.isFavorite,
-              icon: AnimatedSwitcher(
-                duration: LumaMotion.forContext(context, LumaMotion.fast),
-                switchInCurve: LumaMotion.standard,
-                switchOutCurve: LumaMotion.standard,
-                transitionBuilder: (child, animation) =>
-                    FadeTransition(opacity: animation, child: child),
-                child: Icon(
-                  key: ValueKey(item.isFavorite),
-                  item.isFavorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                ),
-              ),
-            ),
-          );
+    final isVideo = item.type == MediaType.video;
+    final canPlay = !isVideo || item.status == 'ready';
+    final primaryLabel = isVideo
+        ? (item.status != 'ready'
+              ? '尚未就绪'
+              : (item.progress > 0 ? '继续观看' : '播放'))
+        : '查看大图';
+    final primaryIcon = isVideo
+        ? Icons.play_arrow_rounded
+        : Icons.fullscreen_rounded;
+
     if (television) {
       return Wrap(
         spacing: LumaSpacing.md,
         runSpacing: LumaSpacing.sm,
         children: [
-          FilledButton.icon(
-            focusNode: canPlay ? connectFocusNode : null,
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
             onFocusChange: _revealAction,
-            autofocus: autofocusPrimary && canPlay,
-            onPressed: canPlay ? () => _openPrimary(context, item) : null,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, LumaTvLayout.controlMinHeight),
-            ),
-            icon: Icon(
-              item.type == MediaType.video
-                  ? Icons.play_arrow_rounded
-                  : Icons.fullscreen_rounded,
-            ),
-            label: Text(
-              item.type == MediaType.video
-                  ? (item.status != 'ready'
-                        ? '尚未就绪'
-                        : (item.progress > 0 ? '继续播放' : '播放'))
-                  : '查看大图',
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: LumaTvLayout.controlMinHeight,
+              ),
+              child: LumaButton(
+                key: const ValueKey('detail-primary-action'),
+                label: primaryLabel,
+                icon: primaryIcon,
+                variant: LumaButtonVariant.primary,
+                size: LumaButtonSize.large,
+                playAccent: isVideo,
+                focusNode: canPlay ? connectFocusNode : null,
+                autofocus: autofocusPrimary && canPlay,
+                focusBorderWidth: LumaTvLayout.focusStroke,
+                onPressed: canPlay ? () => _openPrimary(context, item) : null,
+              ),
             ),
           ),
-          favoriteButton,
+          // TV：带文字的可见收藏按钮，不可播放时由它承接首帧焦点。
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: _revealAction,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: LumaTvLayout.controlMinHeight,
+              ),
+              child: LumaButton(
+                key: const ValueKey('detail-favorite-action'),
+                label: item.isFavorite ? '已收藏' : '收藏',
+                icon: item.isFavorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                variant: LumaButtonVariant.secondary,
+                size: LumaButtonSize.large,
+                focusNode: canPlay ? null : connectFocusNode,
+                autofocus: autofocusPrimary && !canPlay,
+                focusBorderWidth: LumaTvLayout.focusStroke,
+                onPressed: () => _toggleFavorite(context, item),
+              ),
+            ),
+          ),
         ],
       );
     }
-    return AdaptiveActionWidth(
-      child: Row(
-        children: [
-          Expanded(
-            child: FilledButton.icon(
-              onPressed: canPlay ? () => _openPrimary(context, item) : null,
-              icon: Icon(
-                item.type == MediaType.video
-                    ? Icons.play_arrow_rounded
-                    : Icons.fullscreen_rounded,
+
+    final favoriteButton = LumaIconButton(
+      key: const ValueKey('detail-favorite-action'),
+      icon: item.isFavorite
+          ? Icons.favorite_rounded
+          : Icons.favorite_border_rounded,
+      tooltip: item.isFavorite ? '取消收藏' : '收藏',
+      variant: LumaIconButtonVariant.surface,
+      selected: item.isFavorite,
+      onPressed: () => _toggleFavorite(context, item),
+    );
+
+    final showRestart = isVideo && canPlay && item.progress > 0;
+    final showDeleteImage = !isVideo;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AdaptiveActionWidth(
+          alignment: Alignment.centerLeft,
+          child: Row(
+            children: [
+              Expanded(
+                child: LumaButton(
+                  key: const ValueKey('detail-primary-action'),
+                  label: primaryLabel,
+                  icon: primaryIcon,
+                  variant: LumaButtonVariant.primary,
+                  size: LumaButtonSize.large,
+                  playAccent: isVideo,
+                  expand: true,
+                  onPressed: canPlay ? () => _openPrimary(context, item) : null,
+                ),
               ),
-              label: Text(
-                item.type == MediaType.video
-                    ? (item.status != 'ready'
-                          ? '尚未就绪'
-                          : (item.progress > 0 ? '继续播放' : '播放'))
-                    : '查看大图',
-              ),
-            ),
+              const SizedBox(width: LumaSpacing.sm),
+              favoriteButton,
+            ],
           ),
-          const SizedBox(width: LumaSpacing.sm),
-          favoriteButton,
+        ),
+        if (showRestart || showDeleteImage) ...[
+          const SizedBox(height: LumaSpacing.sm),
+          Wrap(
+            spacing: LumaSpacing.xs,
+            runSpacing: LumaSpacing.xs,
+            children: [
+              if (showRestart)
+                LumaButton(
+                  label: '从头播放',
+                  icon: Icons.replay_rounded,
+                  variant: LumaButtonVariant.secondary,
+                  size: LumaButtonSize.small,
+                  onPressed: () => context.openPlayer(
+                    item.id,
+                    initialItem: item,
+                    startFromBeginning: true,
+                  ),
+                ),
+              if (showDeleteImage)
+                LumaButton(
+                  label: '删除',
+                  icon: Icons.delete_outline_rounded,
+                  variant: LumaButtonVariant.destructive,
+                  size: LumaButtonSize.small,
+                  onPressed: () => _deleteImage(context, item),
+                ),
+            ],
+          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -153,18 +196,44 @@ class DetailActions extends StatelessWidget {
       final navigator = Navigator.of(context);
       await showImagePreviewDialog(context, item);
       if (!navigator.mounted || !controller.media.isDeleted(item.id)) return;
-      if (router?.canPop() ?? navigator.canPop()) {
-        if (router != null) {
-          router.pop();
-        } else {
-          navigator.pop();
-        }
-      } else if (router != null) {
-        router.go(AppDestination.photos.path);
-      }
+      _exitAfterDelete(router: router, navigator: navigator);
       return;
     }
     context.openPlayer(item.id, initialItem: item);
+  }
+
+  Future<void> _deleteImage(BuildContext context, MediaItem item) async {
+    final media = controller.media;
+    final generation = media.sessionGeneration;
+    final router = GoRouter.maybeOf(context);
+    final navigator = Navigator.of(context);
+    final confirmed = await confirmImageDeletion(context, count: 1);
+    if (!navigator.mounted || !confirmed || generation != media.sessionGeneration) {
+      return;
+    }
+    try {
+      await media.deleteImage(item.id);
+      if (!navigator.mounted || generation != media.sessionGeneration) return;
+      _exitAfterDelete(router: router, navigator: navigator);
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      context.showLumaSnack('删除失败：${presentUserError(error)}');
+    }
+  }
+
+  void _exitAfterDelete({
+    required GoRouter? router,
+    required NavigatorState navigator,
+  }) {
+    if (router?.canPop() ?? navigator.canPop()) {
+      if (router != null) {
+        router.pop();
+      } else {
+        navigator.pop();
+      }
+    } else if (router != null) {
+      router.go(AppDestination.photos.path);
+    }
   }
 
   Future<void> _toggleFavorite(BuildContext context, MediaItem item) async {

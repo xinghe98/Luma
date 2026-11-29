@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:luma/app/app_navigation.dart';
 import 'package:luma/app/app_route.dart';
 import 'package:luma/app/app_dependencies.dart';
+import 'package:luma/app/app_device_profile.dart';
 import 'package:luma/app/app_scope.dart';
 import 'package:luma/core/theme.dart';
 import 'package:luma/data/mock/mock_connection_service.dart';
@@ -508,10 +509,11 @@ void main() {
       await tester.pump();
     });
   });
-  testWidgets('预览切图后详情路由使用当前图片与首帧模型', (tester) async {
+  testWidgets('TV 预览切图后详情路由使用当前图片与首帧模型', (tester) async {
     final dependencies = AppDependencies(
       mediaRepository: MockMediaRepository(),
       connectionService: MockConnectionService(),
+      deviceProfile: AppDeviceProfile.television,
     );
     final gallery = ImageGalleryController(
       items: _items(2),

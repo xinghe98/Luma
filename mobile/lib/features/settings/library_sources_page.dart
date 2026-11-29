@@ -1,3 +1,5 @@
+// 媒体源管理页面：展示服务端已配置的媒体目录，并支持新增目录与切换视频用途。
+// 统一使用 720dp 限宽 LumaPage、LumaTopBar.detail、LumaGroup 与 LumaMenuButton。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -9,20 +11,26 @@ import '../../data/models/api_managed_source.dart';
 import '../../data/models/api_source.dart';
 import '../../data/repositories/access_repository.dart';
 import '../../data/repositories/source_repository.dart';
-import '../../shared/states/error_state.dart';
-import '../../shared/states/empty_state.dart';
-import '../../shared/states/skeleton.dart';
 import '../../shared/library/library_kind_presentation.dart';
+import '../../shared/states/empty_state.dart';
+import '../../shared/states/error_state.dart';
+import '../../shared/states/skeleton.dart';
+import '../../shared/ui/luma_ui.dart';
 import 'new_library_source_page.dart';
 
+/// 管理员媒体源列表页，负责读取媒体目录、触发新增与修改视频用途。
 class LibrarySourcesPage extends StatefulWidget {
+  /// 创建媒体源管理页。
   const LibrarySourcesPage({
     super.key,
     required this.repository,
     required this.access,
   });
 
+  /// 可写媒体源仓储，用于拉取目录列表与更新视频用途。
   final MutableSourceRepository repository;
+
+  /// 访问控制仓储，新增媒体源时用于选择可授权成员。
   final AccessRepository access;
 
   @override
@@ -57,6 +65,7 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
   }
 
   Future<void> _change(Source source, String kind) async {
+    if (kind == source.libraryKind) return;
     setState(() => _saving.add(source.id));
     try {
       final updated = await widget.repository.updateLibraryKind(
@@ -69,7 +78,7 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
           for (final item in _sources!) item.id == source.id ? updated : item,
         ];
       });
-      context.showLumaSnack('视频用途已更新，重新扫描后作品库会自动整理');
+      context.showLumaSnack('视频用途已更新，重新扫描后作品会自动整理');
     } on Object catch (error) {
       if (!mounted) return;
       context.showLumaSnack('更新失败：${presentUserError(error)}');
@@ -79,109 +88,195 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('媒体源'),
+  Widget build(BuildContext context) {
+    final sources = _sources;
+    final surfaces = context.lumaSurfaces;
+    final topBar = LumaTopBar.detail(
+      title: '媒体源',
       actions: [
-        if (_sources?.isNotEmpty ?? false)
-          IconButton(
+        if (sources != null && sources.isNotEmpty)
+          LumaIconButton(
+            icon: Icons.add_rounded,
             tooltip: '新增媒体源',
-            icon: const Icon(Icons.create_new_folder_outlined),
+            variant: LumaIconButtonVariant.surface,
             onPressed: _createSource,
           ),
-        IconButton(
+        LumaIconButton(
+          icon: Icons.refresh_rounded,
           tooltip: '刷新媒体源',
-          icon: const Icon(Icons.refresh_rounded),
+          variant: LumaIconButtonVariant.ghost,
           onPressed: _loading ? null : _load,
         ),
       ],
-    ),
-    body: _buildBody(),
-  );
+    );
 
-  Widget _buildBody() {
-    final sources = _sources;
     if (sources == null) {
       if (_error != null) {
-        return ErrorState(
-          title: '无法读取媒体源',
-          message: '请检查服务器连接后重试。',
-          onRetry: _load,
-        );
-      }
-      return const SettingsListSkeleton(items: 3);
-    }
-    final content = sources.isEmpty
-        ? EmptyState(
-            icon: Icons.video_library_outlined,
-            title: '还没有媒体源',
-            message: '新增一个已在服务器配置好的媒体目录，即可开始扫描和整理家庭媒体。',
-            action: FilledButton.icon(
-              onPressed: _createSource,
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: const Text('新增媒体源'),
-            ),
-          )
-        : ListView(
-            padding: LumaLayout.pagePadding(top: LumaSpacing.sm),
-            children: [
-              Text(
-                '请选择目录中视频的用途。目录及子目录中的图片会自动进入图片库；电影和电视剧会按作品、季和集自动整理。',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: LumaSpacing.lg),
-              for (final source in sources)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: LumaSpacing.sm),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: LumaSpacing.xxs,
-                    ),
-                    leading: Icon(
-                      LibraryKindPresentation.icon(source.libraryKind),
-                    ),
-                    title: Text(source.name),
-                    subtitle: Text(
-                      '${LibraryKindPresentation.label(source.libraryKind)}库',
-                    ),
-                    trailing: _saving.contains(source.id)
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : PopupMenuButton<String>(
-                            tooltip: '修改视频用途',
-                            initialValue: source.libraryKind,
-                            onSelected: (value) => _change(source, value),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'personal',
-                                child: Text('个人视频'),
-                              ),
-                              PopupMenuItem(value: 'movies', child: Text('电影')),
-                              PopupMenuItem(value: 'tv', child: Text('电视剧')),
-                            ],
-                          ),
-                  ),
-                ),
-            ],
-          );
-    return Column(
-      children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        if (_error != null)
-          ErrorState(
-            compact: true,
-            title: '媒体源刷新失败',
-            message: '当前仍显示上次成功加载的内容。',
-            retryLabel: '重试刷新',
+        return LumaPage(
+          width: LumaPageWidth.compact,
+          topBar: topBar,
+          child: ErrorState(
+            title: '无法读取媒体源',
+            message: '请检查服务器连接后重试。',
             onRetry: _load,
           ),
-        Expanded(child: content),
+        );
+      }
+      return LumaPage(
+        width: LumaPageWidth.compact,
+        applyHorizontalPadding: false,
+        topBar: topBar,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: LumaLayout.settingsMaxWidth,
+            ),
+            child: const SettingsListSkeleton(items: 3),
+          ),
+        ),
+      );
+    }
+
+    if (sources.isEmpty) {
+      return LumaPage(
+        width: LumaPageWidth.compact,
+        topBar: topBar,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_loading)
+              LinearProgressIndicator(
+                minHeight: 2,
+                color: surfaces.accent,
+                backgroundColor: surfaces.sunken,
+              ),
+            if (_error != null) ...[
+              const SizedBox(height: LumaSpacing.sm),
+              LumaBanner(
+                tone: LumaBannerTone.error,
+                title: '媒体源刷新失败',
+                message: '当前仍显示上次成功加载的内容。',
+                actionLabel: '重试刷新',
+                onAction: _load,
+              ),
+            ],
+            Expanded(
+              child: EmptyState(
+                icon: Icons.video_library_outlined,
+                title: '还没有媒体源',
+                message: '新增一个已在服务器配置好的媒体目录，即可开始扫描和整理家庭媒体。',
+                action: LumaButton(
+                  icon: Icons.add_rounded,
+                  label: '新增媒体源',
+                  onPressed: _createSource,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return LumaPage.slivers(
+      width: LumaPageWidth.compact,
+      topBar: topBar,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_loading) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(LumaRadii.pill),
+                  child: LinearProgressIndicator(
+                    minHeight: 2,
+                    color: surfaces.accent,
+                    backgroundColor: surfaces.sunken,
+                  ),
+                ),
+                const SizedBox(height: LumaSpacing.sm),
+              ],
+              if (_error != null) ...[
+                LumaBanner(
+                  tone: LumaBannerTone.error,
+                  title: '媒体源刷新失败',
+                  message: '当前仍显示上次成功加载的内容。',
+                  actionLabel: '重试刷新',
+                  onAction: _load,
+                ),
+                const SizedBox(height: LumaSpacing.md),
+              ],
+              const SizedBox(height: LumaSpacing.xs),
+              Text(
+                '请选择目录中视频的用途。目录及子目录中的图片会自动归入照片；电影和电视剧会按作品、季和集自动整理。',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: surfaces.muted),
+              ),
+              const SizedBox(height: LumaSpacing.lg),
+              LumaGroup(
+                title: '已配置目录',
+                children: [
+                  for (final source in sources) _buildSourceTile(source),
+                ],
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _buildSourceTile(Source source) {
+    final surfaces = context.lumaSurfaces;
+    final kindLabel = LibraryKindPresentation.label(source.libraryKind);
+    return LumaTile(
+      icon: LibraryKindPresentation.icon(source.libraryKind),
+      title: source.name,
+      subtitle: '用途：$kindLabel',
+      trailing: _saving.contains(source.id)
+          ? SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: surfaces.accent,
+              ),
+            )
+          : LumaMenuButton<String>(
+              tooltip: '修改视频用途',
+              sheetTitle: '选择视频用途',
+              onSelected: (value) => _change(source, value),
+              items: [
+                LumaMenuItem<String>(
+                  value: 'personal',
+                  label: '个人视频',
+                  icon: Icons.video_library_outlined,
+                  description: '按文件夹和日期浏览',
+                  selected: source.libraryKind == 'personal',
+                ),
+                LumaMenuItem<String>(
+                  value: 'movies',
+                  label: '电影',
+                  icon: Icons.movie_outlined,
+                  description: '按影片信息整理',
+                  selected: source.libraryKind == 'movies',
+                ),
+                LumaMenuItem<String>(
+                  value: 'tv',
+                  label: '电视剧',
+                  icon: Icons.tv_outlined,
+                  description: '按剧、季和集整理',
+                  selected: source.libraryKind == 'tv',
+                ),
+              ],
+              builder: (context, openMenu) => LumaIconButton(
+                icon: Icons.more_horiz_rounded,
+                tooltip: '修改视频用途',
+                variant: LumaIconButtonVariant.ghost,
+                onPressed: openMenu,
+              ),
+            ),
     );
   }
 
@@ -198,8 +293,6 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
     await _load();
     if (!mounted) return;
     unawaited(AppScope.of(context).settings.restoreScan());
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${created.source.name} 已新增，首次扫描已开始')),
-    );
+    context.showLumaSnack('${created.source.name} 已新增，首次扫描已开始');
   }
 }

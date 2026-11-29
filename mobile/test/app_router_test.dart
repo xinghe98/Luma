@@ -25,6 +25,7 @@ import 'package:luma/features/catalog/widgets/catalog_card.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/features/player/widgets/player_scene.dart';
 import 'package:luma/shared/states/skeleton.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   AppDependencies createDependencies({MediaRepository? mediaRepository}) =>
@@ -37,11 +38,12 @@ void main() {
     AppDependencies dependencies,
     GoRouter router, {
     TargetPlatform platform = TargetPlatform.android,
+    ThemeData? theme,
     bool disableAnimations = false,
   }) => AppScope(
     dependencies: dependencies,
     child: MaterialApp.router(
-      theme: ThemeData(platform: platform),
+      theme: theme ?? ThemeData(platform: platform),
       routerConfig: router,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
@@ -156,7 +158,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('媒体详情'), findsOneWidget);
+      expect(find.text('详情'), findsOneWidget);
       expect(find.byKey(const ValueKey('bottom-nav-home')), findsNothing);
     },
   );
@@ -206,7 +208,10 @@ void main() {
       await tester.pump();
 
       expect(
-        find.descendant(of: find.byType(AppBar), matching: find.text('电影')),
+        find.descendant(
+          of: find.byType(LumaTopBar),
+          matching: find.text('电影'),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('bottom-nav-videos')), findsNothing);
@@ -293,6 +298,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     final page = detailTransitionPage(tester);
+    expect(page.transitionDuration, LumaMotion.normal);
+    expect(page.reverseTransitionDuration, LumaMotion.normal);
     const child = SizedBox(key: ValueKey('catalog-hero-transition-child'));
     final built = page.transitionsBuilder(
       tester.element(find.byType(MaterialApp)),
@@ -300,7 +307,13 @@ void main() {
       kAlwaysDismissedAnimation,
       child,
     );
-    expect(identical(built, child), isTrue);
+    expect(built, isA<FadeTransition>());
+    final fade = built as FadeTransition;
+    expect(fade.opacity.value, greaterThan(0));
+    expect(fade.opacity.value, lessThan(1));
+    expect(fade.child, isNot(isA<SlideTransition>()));
+    expect(fade.child, isNot(isA<ScaleTransition>()));
+    expect(identical(fade.child, child), isTrue);
     final posterHero = tester.widget<Hero>(
       find.descendant(
         of: find.byType(CatalogDetailPage),
@@ -380,6 +393,8 @@ void main() {
     await tester.pump();
 
     final page = detailTransitionPage(tester);
+    expect(page.transitionDuration, LumaMotion.normal);
+    expect(page.reverseTransitionDuration, LumaMotion.normal);
     const child = SizedBox(key: ValueKey('hero-transition-child'));
     final built = page.transitionsBuilder(
       tester.element(find.byType(MaterialApp)),
@@ -387,9 +402,212 @@ void main() {
       kAlwaysDismissedAnimation,
       child,
     );
-    expect(identical(built, child), isTrue);
+    expect(built, isA<FadeTransition>());
+    final fade = built as FadeTransition;
+    expect(fade.opacity.value, greaterThan(0));
+    expect(fade.opacity.value, lessThan(1));
+    expect(fade.child, isNot(isA<SlideTransition>()));
+    expect(fade.child, isNot(isA<ScaleTransition>()));
+    expect(identical(fade.child, child), isTrue);
     await tester.pump(LumaMotion.normal);
   });
+
+  testWidgets(
+    'phone viewport keeps bottom nav and skips desktop transition when animations are disabled',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final dependencies = createDependencies();
+      dependencies.session.connect(connectedProfile());
+      final router = createAppRouter(dependencies);
+      addTearDown(router.dispose);
+      addTearDown(dependencies.dispose);
+
+      final lightTheme = LumaTheme.light();
+      expect(
+        lightTheme.pageTransitionsTheme.builders[TargetPlatform.android],
+        isA<PredictiveBackPageTransitionsBuilder>(),
+      );
+
+      await tester.pumpWidget(
+        routedApp(
+          dependencies,
+          router,
+          theme: lightTheme.copyWith(platform: TargetPlatform.android),
+        ),
+      );
+      await tester.pump();
+
+      // 手机 390×844 视口保留底部导航栏，不切换宽屏侧栏。
+      expect(find.byKey(const ValueKey('bottom-nav-home')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('rail-navigation-surface')),
+        findsNothing,
+      );
+
+      // 同等窄视口下验证 Windows 平台轻滑淡入与减弱动效直出行为。
+      const child = SizedBox(key: ValueKey('phone-windows-transition-child'));
+      final probeRoute = MaterialPageRoute<void>(builder: (_) => child);
+      await tester.pumpWidget(
+        routedApp(
+          dependencies,
+          router,
+          theme: lightTheme.copyWith(platform: TargetPlatform.windows),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(kThemeAnimationDuration);
+      final normalContext = tester.element(find.byType(Navigator).first);
+      expect(Theme.of(normalContext).platform, TargetPlatform.windows);
+      final windowsBuilder =
+          lightTheme.pageTransitionsTheme.builders[TargetPlatform.windows]!;
+      final built = windowsBuilder.buildTransitions<void>(
+        probeRoute,
+        normalContext,
+        const AlwaysStoppedAnimation(0.5),
+        kAlwaysDismissedAnimation,
+        child,
+      );
+      expect(built, isA<FadeTransition>());
+      final fade = built as FadeTransition;
+      expect(fade.opacity.value, greaterThan(0));
+      expect(fade.opacity.value, lessThan(1));
+      expect(fade.child, isA<SlideTransition>());
+      final slide = fade.child! as SlideTransition;
+      expect(slide.position.value.dx, greaterThan(0));
+      expect(slide.position.value.dx, lessThan(0.025));
+      expect(slide.position.value.dy, 0);
+      expect(identical(slide.child, child), isTrue);
+
+      await tester.pumpWidget(
+        routedApp(
+          dependencies,
+          router,
+          theme: lightTheme.copyWith(platform: TargetPlatform.windows),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump();
+      final reducedContext = tester.element(find.byType(Navigator).first);
+      expect(MediaQuery.disableAnimationsOf(reducedContext), isTrue);
+      final reducedBuilt = windowsBuilder.buildTransitions<void>(
+        probeRoute,
+        reducedContext,
+        const AlwaysStoppedAnimation(0.5),
+        kAlwaysDismissedAnimation,
+        child,
+      );
+      expect(identical(reducedBuilt, child), isTrue);
+    },
+  );
+
+  testWidgets(
+    'windows wide viewport uses smooth fade-slide transition and returns child directly when disabled',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final dependencies = createDependencies();
+      dependencies.session.connect(connectedProfile());
+      final router = createAppRouter(dependencies);
+      addTearDown(router.dispose);
+      addTearDown(dependencies.dispose);
+
+      final lightTheme = LumaTheme.light();
+      final windowsTheme = lightTheme.copyWith(
+        platform: TargetPlatform.windows,
+      );
+      expect(
+        lightTheme.pageTransitionsTheme.builders[TargetPlatform.windows],
+        isNotNull,
+      );
+      expect(
+        lightTheme.pageTransitionsTheme.builders[TargetPlatform.linux],
+        isNotNull,
+      );
+      expect(
+        lightTheme.pageTransitionsTheme.builders[TargetPlatform.macOS],
+        isNotNull,
+      );
+
+      await tester.pumpWidget(
+        routedApp(dependencies, router, theme: windowsTheme),
+      );
+      await tester.pump();
+
+      // Windows 1280×800 默认宽屏使用侧栏导航，不显示手机底栏。
+      expect(
+        find.byKey(const ValueKey('rail-navigation-surface')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bottom-nav-home')), findsNothing);
+
+      const child = SizedBox(key: ValueKey('windows-transition-child'));
+      final probeRoute = MaterialPageRoute<void>(builder: (_) => child);
+      final normalContext = tester.element(find.byType(Navigator).first);
+      expect(Theme.of(normalContext).platform, TargetPlatform.windows);
+      expect(MediaQuery.disableAnimationsOf(normalContext), isFalse);
+
+      final windowsBuilder =
+          lightTheme.pageTransitionsTheme.builders[TargetPlatform.windows]!;
+      final built = windowsBuilder.buildTransitions<void>(
+        probeRoute,
+        normalContext,
+        const AlwaysStoppedAnimation(0.5),
+        kAlwaysDismissedAnimation,
+        child,
+      );
+      expect(built, isA<FadeTransition>());
+      final fade = built as FadeTransition;
+      expect(
+        fade.opacity.value,
+        closeTo(LumaMotion.standard.transform(0.5), 1e-6),
+      );
+      expect(fade.child, isA<SlideTransition>());
+      final slide = fade.child! as SlideTransition;
+      expect(
+        slide.position.value.dx,
+        closeTo(0.025 * (1 - LumaMotion.standard.transform(0.5)), 1e-6),
+      );
+      expect(slide.position.value.dy, 0);
+      expect(identical(slide.child, child), isTrue);
+
+      // 推入默认 MaterialPage 详情路由验证桌面转场中点与落定正常。
+      router.pushNamed<void>(
+        AppRoute.mediaDetail,
+        pathParameters: const {'mediaId': 'video-0'},
+        extra: const MediaDetailRouteData(),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+
+      // 开启 disableAnimations 后直接返回原页面，无残余过渡包装。
+      await tester.pumpWidget(
+        routedApp(
+          dependencies,
+          router,
+          theme: windowsTheme,
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump();
+      final reducedContext = tester.element(find.byType(Navigator).first);
+      expect(MediaQuery.disableAnimationsOf(reducedContext), isTrue);
+      final reducedBuilt = windowsBuilder.buildTransitions<void>(
+        probeRoute,
+        reducedContext,
+        const AlwaysStoppedAnimation(0.5),
+        kAlwaysDismissedAnimation,
+        child,
+      );
+      expect(identical(reducedBuilt, child), isTrue);
+    },
+  );
 
   testWidgets('reduced motion completes the detail fade immediately', (
     tester,

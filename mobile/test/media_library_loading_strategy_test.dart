@@ -229,8 +229,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     await tester.pump();
 
-    final seriesTitle = find.text('电视剧');
-    final personalTitle = find.text('个人视频');
+    final seriesShelf = find.byKey(const ValueKey('catalog-shelf-series'));
+    final personalShelf = find.byKey(const ValueKey('catalog-shelf-personal'));
+    await tester.scrollUntilVisible(
+      personalShelf,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const PageStorageKey('catalog-overview-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+
+    final seriesTitle = find.descendant(
+      of: seriesShelf,
+      matching: find.text('电视剧'),
+    );
+    final personalTitle = find.descendant(
+      of: personalShelf,
+      matching: find.text('个人视频'),
+    );
     expect(seriesTitle, findsOneWidget);
     expect(personalTitle, findsOneWidget);
 
@@ -238,10 +258,14 @@ void main() {
     // 个人视频有内容时标题也应带上 LumaSpacing.lg，与其它分区一致。
     final seriesTop = tester.getTopLeft(seriesTitle).dy;
     final personalTop = tester.getTopLeft(personalTitle).dy;
-    final seriesShelfBottom = tester.getBottomLeft(find.text('查看全部').at(1)).dy;
+    final seriesHeaderBottom = tester
+        .getBottomLeft(
+          find.descendant(of: seriesShelf, matching: find.text('全部')),
+        )
+        .dy;
     // 个人视频标题应明显低于电视剧货架，且与货架底部至少隔开 lg 量级间距。
     expect(
-      personalTop - seriesShelfBottom,
+      personalTop - seriesHeaderBottom,
       greaterThanOrEqualTo(LumaSpacing.md),
     );
     expect(personalTop, greaterThan(seriesTop));

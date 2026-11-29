@@ -1,16 +1,16 @@
-// 播放器选集/清晰度/倍速选择弹层：手机用底部抽屉，宽屏与 TV 用居中对话框。
-// 内容直接监听 PlayerSelectionController，加载/错误/重试/空态与选项列表
-// 共用一份实现；选择成功才关闭，失败保留弹层展示错误供重选。
-// 选集采用分段 chip + 集数网格（B 站式），清晰度/倍速用等宽 pill 网格。
-// 生命周期由调用方管理：打开前暂停控制层自动隐藏，返回后恢复计时。
+// 播放器选集/清晰度/倍速选择弹层：底层统一委托 showLumaSheet，窄屏（< 600dp）呈现
+// 底部大圆角抽屉，宽屏与 TV 呈现 28dp 圆角居中弹窗并保留 TvKeyBindings。
+// 内部全部使用 LumaSurfaces、LumaPill、LumaButton 与自研焦点胶囊/集数格，
+// 消除裸 Material 控件；选择成功关闭，失败保留弹层展示内联重试。
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../app/app_scope.dart';
 import '../../../core/theme.dart';
-import '../../../shared/interaction/tv_key_bindings.dart';
 import '../../../shared/states/skeleton.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../player_controller.dart';
 import '../player_selection_controller.dart';
 import 'tv_player_controls.dart' show kTvPlaybackSpeeds;
@@ -18,8 +18,8 @@ import 'tv_player_controls.dart' show kTvPlaybackSpeeds;
 /// 选择弹层的两种内容；按钮入口共用同一份面板实现。
 enum PlayerSelectionKind { episodes, qualities }
 
-/// 打开选择面板；成功返回 true，取消返回 null，失败时保留面板供重试。
-/// TV 或宽度达到导航栏断点时使用对话框，否则使用底部抽屉，与全局选择面板一致。
+/// 打开选集/清晰度弹层；成功返回 true，取消返回 null，失败时保留面板供重试。
+/// 底层委托 [showLumaSheet]：TV 或宽度达到 600dp 使用居中 28dp 弹窗，窄屏用底部抽屉。
 Future<bool?> showPlayerSelectionSheet(
   BuildContext context, {
   required PlayerSelectionController controller,
@@ -29,35 +29,29 @@ Future<bool?> showPlayerSelectionSheet(
   final isTelevision =
       television ??
       (AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false);
-  final content = PlayerSelectionPanel(
-    controller: controller,
-    kind: kind,
-    autofocusSelected: true,
-  );
-  if (isTelevision ||
-      MediaQuery.sizeOf(context).width >= LumaLayout.navigationRailBreakpoint) {
-    return showDialog<bool>(
-      context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          // 弹窗是独立路由，TV 需自行消费确认键的长按重复。
-          child: isTelevision ? TvKeyBindings(child: content) : content,
-        ),
-      ),
-    );
-  }
-  return showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (_) => content,
+  return showLumaSheet<bool>(
+    context,
+    title: kind == PlayerSelectionKind.episodes ? '选集' : '清晰度',
+    desktopMaxWidth: 560,
+    television: isTelevision,
+    contentPadding: const EdgeInsets.fromLTRB(
+      LumaSpacing.lg,
+      LumaSpacing.xs,
+      LumaSpacing.lg,
+      LumaSpacing.lg,
+    ),
+    builder: (_) => PlayerSelectionPanel(
+      controller: controller,
+      kind: kind,
+      autofocusSelected: true,
+      isTelevision: isTelevision,
+      showHeader: false,
+    ),
   );
 }
 
-/// 打开倍速选择；返回被选中的倍速，取消返回 null。
-/// 与选集/清晰度共用同一套宿主判断，手机上用底部抽屉，宽屏/TV 用对话框。
+/// 打开倍速选择弹层；返回被选中的倍速，取消返回 null。
+/// 与选集/清晰度共用同一套 [showLumaSheet] 宿主规则，桌面最大宽度 420dp。
 Future<double?> showPlayerSpeedSheet(
   BuildContext context, {
   required PlayerController controller,
@@ -66,25 +60,19 @@ Future<double?> showPlayerSpeedSheet(
   final isTelevision =
       television ??
       (AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false);
-  final content = _SpeedPanel(controller: controller);
-  if (isTelevision ||
-      MediaQuery.sizeOf(context).width >= LumaLayout.navigationRailBreakpoint) {
-    return showDialog<double>(
-      context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: isTelevision ? TvKeyBindings(child: content) : content,
-        ),
-      ),
-    );
-  }
-  return showModalBottomSheet<double>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (_) => content,
+  return showLumaSheet<double>(
+    context,
+    title: '倍速',
+    desktopMaxWidth: 420,
+    television: isTelevision,
+    contentPadding: const EdgeInsets.fromLTRB(
+      LumaSpacing.lg,
+      LumaSpacing.xs,
+      LumaSpacing.lg,
+      LumaSpacing.lg,
+    ),
+    builder: (_) =>
+        _SpeedPanel(controller: controller, isTelevision: isTelevision),
   );
 }
 
@@ -97,6 +85,8 @@ class PlayerSelectionPanel extends StatefulWidget {
     required this.controller,
     required this.kind,
     this.autofocusSelected = false,
+    this.isTelevision = false,
+    this.showHeader = true,
   });
 
   final PlayerSelectionController controller;
@@ -104,6 +94,12 @@ class PlayerSelectionPanel extends StatefulWidget {
 
   /// 弹层打开时聚焦当前选中项，键盘和遥控器可立即操作。
   final bool autofocusSelected;
+
+  /// 是否按 TV 焦点线宽渲染获焦外框。
+  final bool isTelevision;
+
+  /// 是否自行渲染顶部标题与关闭按钮；由 [showLumaSheet] 承载时传 false 避免重复标题栏。
+  final bool showHeader;
 
   @override
   State<PlayerSelectionPanel> createState() => _PlayerSelectionPanelState();
@@ -168,10 +164,19 @@ class _PlayerSelectionPanelState extends State<PlayerSelectionPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
     return ListenableBuilder(
       listenable: _selection,
       builder: (context, _) {
         _revealSelected();
+        final body = _buildBody(theme, surfaces);
+        if (!widget.showHeader) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: body,
+          );
+        }
         return ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * 0.8,
@@ -192,21 +197,23 @@ class _PlayerSelectionPanelState extends State<PlayerSelectionPanel> {
                     Expanded(
                       child: Text(
                         _isEpisodes ? '选集' : '清晰度',
-                        style: theme.textTheme.titleLarge,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: surfaces.ink,
+                        ),
                       ),
                     ),
-                    IconButton(
+                    LumaIconButton(
+                      icon: Icons.close_rounded,
                       tooltip: '关闭',
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
-                      ),
+                      variant: LumaIconButtonVariant.ghost,
+                      focusBorderWidth: widget.isTelevision
+                          ? LumaTvLayout.focusStroke
+                          : 2,
                       onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.close_rounded),
                     ),
                   ],
                 ),
-                ..._buildBody(theme),
+                ...body,
               ],
             ),
           ),
@@ -216,36 +223,51 @@ class _PlayerSelectionPanelState extends State<PlayerSelectionPanel> {
   }
 
   /// 面板主体：加载与错误态在尚无旧选项时占位展示，已有选项时保留列表；
-  /// 选择错误以行动内联提示，不会清空列表。
-  List<Widget> _buildBody(ThemeData theme) {
+  /// 选择错误以内联重试卡片展示，不会清空已有列表。
+  List<Widget> _buildBody(ThemeData theme, LumaSurfaces surfaces) {
     final choices = _choices;
     final error = _selection.error ?? _selectionError;
     if (_selection.loading && choices.isEmpty) {
       return [
-        const SizedBox(height: LumaSpacing.md),
+        const SizedBox(height: LumaSpacing.sm),
         for (var i = 0; i < 2; i++)
           const Padding(
             padding: EdgeInsets.only(bottom: LumaSpacing.sm),
-            child: SkeletonBox(height: 96),
+            child: SkeletonBox(height: 84, radius: LumaRadii.large),
           ),
       ];
     }
     final switching = _selection.switching;
     return [
-      if (_selection.loading) const LinearProgressIndicator(),
+      if (_selection.loading) ...[
+        ClipRRect(
+          borderRadius: BorderRadius.circular(LumaRadii.pill),
+          child: LinearProgressIndicator(
+            minHeight: 3,
+            backgroundColor: surfaces.sunken,
+            valueColor: AlwaysStoppedAnimation<Color>(surfaces.accent),
+          ),
+        ),
+        const SizedBox(height: LumaSpacing.sm),
+      ],
       if (error != null)
         _PanelMessage(
           icon: Icons.error_outline_rounded,
           message: error,
-          action: TextButton.icon(
+          action: LumaButton(
+            label: '重试',
+            icon: Icons.refresh_rounded,
+            variant: LumaButtonVariant.secondary,
+            size: LumaButtonSize.small,
+            focusBorderWidth: widget.isTelevision
+                ? LumaTvLayout.focusStroke
+                : 2,
             onPressed: _selection.loading || switching
                 ? null
                 : () {
                     setState(() => _selectionError = null);
                     unawaited(_selection.refresh());
                   },
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('重试'),
           ),
         ),
       if (choices.isEmpty && error == null)
@@ -262,6 +284,7 @@ class _PlayerSelectionPanelState extends State<PlayerSelectionPanel> {
                 switching: switching,
                 pendingMediaId: _pendingMediaId,
                 autofocusSelected: widget.autofocusSelected,
+                isTelevision: widget.isTelevision,
                 onChoose: (choice) => unawaited(_choose(choice)),
               )
             : _QualityGrid(
@@ -271,14 +294,15 @@ class _PlayerSelectionPanelState extends State<PlayerSelectionPanel> {
                 switching: switching,
                 pendingMediaId: _pendingMediaId,
                 autofocusSelected: widget.autofocusSelected,
+                isTelevision: widget.isTelevision,
                 onChoose: (choice) => unawaited(_choose(choice)),
               ),
     ];
   }
 }
 
-/// 选集网格：顶部为分段 chip（每 50 集一段，多季按季划分），
-/// 下面是等宽集数格子，当前集高亮描边并标注「正在播放」。
+/// 选集网格：顶部为 LumaPill 分段胶囊（每 50 集一段，多季按季划分），
+/// 下面是等宽集数格子，当前集以琥珀浅底 + 描边标注「正在播放」。
 class _EpisodeGrid extends StatefulWidget {
   const _EpisodeGrid({
     required this.choices,
@@ -287,6 +311,7 @@ class _EpisodeGrid extends StatefulWidget {
     required this.switching,
     required this.pendingMediaId,
     required this.autofocusSelected,
+    required this.isTelevision,
     required this.onChoose,
   });
 
@@ -296,6 +321,7 @@ class _EpisodeGrid extends StatefulWidget {
   final bool switching;
   final String? pendingMediaId;
   final bool autofocusSelected;
+  final bool isTelevision;
   final ValueChanged<PlayerMediaChoice> onChoose;
 
   @override
@@ -307,7 +333,7 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
   int _segment = 0;
   bool _initialized = false;
 
-  /// 把选项按季或每 50 集切成段；段标题供 chip 行显示。
+  /// 把选项按季或每 50 集切成段；段标题供顶部分段胶囊行显示。
   List<_EpisodeSegment> get _segments {
     final choices = widget.choices;
     // 没有结构化季集信息时退化为单段，保持网格可用。
@@ -362,13 +388,14 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
       }
     }
     final segment = segments[_segment.clamp(0, segments.length - 1)];
-    final theme = Theme.of(context);
+    final focusWidth = widget.isTelevision ? LumaTvLayout.focusStroke : 2.0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (segments.length > 1)
           SizedBox(
-            height: 40,
+            height: LumaLayout.minTapTarget,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: segments.length,
@@ -376,18 +403,13 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
               itemBuilder: (context, index) {
                 final item = segments[index];
                 final selected = index == _segment;
-                return ChoiceChip(
-                  label: Text(item.label),
+                return LumaPill(
+                  label: item.label,
                   selected: selected,
-                  showCheckmark: false,
-                  onSelected: widget.switching
-                      ? null
-                      : (_) => setState(() => _segment = index),
-                  labelStyle: theme.textTheme.labelLarge?.copyWith(
-                    color: selected
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
+                  accentSelected: true,
+                  enabled: !widget.switching,
+                  focusBorderWidth: focusWidth,
+                  onTap: () => setState(() => _segment = index),
                 );
               },
             ),
@@ -395,7 +417,8 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
         if (segments.length > 1) const SizedBox(height: LumaSpacing.sm),
         LayoutBuilder(
           builder: (context, constraints) {
-            // 每格最小 96dp，等比填满；与 B 站选集网格一致的 4-6 列。
+            final textScale = MediaQuery.textScalerOf(context).scale(1);
+            // 每格最小 96dp，等比填满；保持 3-6 列易扫读的剧集网格。
             final columns = (constraints.maxWidth / 96).floor().clamp(3, 6);
             return GridView.builder(
               shrinkWrap: true,
@@ -405,9 +428,11 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
                 crossAxisCount: columns,
                 mainAxisSpacing: LumaSpacing.xs,
                 crossAxisSpacing: LumaSpacing.xs,
-                // 固定行高容纳集号 + 副标题 + 进度条，随文字缩放增加。
-                mainAxisExtent:
-                    52 * MediaQuery.textScalerOf(context).scale(1) + 8,
+                // 行高容纳集号 + 副标题 + 进度条，随文字缩放等比增加且不小于 48dp。
+                mainAxisExtent: math.max(
+                  LumaLayout.minTapTarget,
+                  56 * textScale + 8,
+                ),
               ),
               itemCount: segment.choices.length,
               itemBuilder: (context, index) {
@@ -426,6 +451,7 @@ class _EpisodeGridState extends State<_EpisodeGrid> {
                     switching:
                         widget.switching &&
                         choice.mediaId == widget.pendingMediaId,
+                    isTelevision: widget.isTelevision,
                     onTap: () => widget.onChoose(choice),
                   ),
                 );
@@ -445,15 +471,16 @@ class _EpisodeSegment {
   final List<PlayerMediaChoice> choices;
 }
 
-/// 单个集数格：主标题为集号，副标题为集名；选中时描边 + 「正在播放」标记，
-/// 底部进度条复用服务端续播进度，看完的集显示对勾。
-class _EpisodeCell extends StatelessWidget {
+/// 单个集数格：未选落于 sunken 柔和圆角面，选中态使用 accentTint + 琥珀描边并标「正在播放」；
+/// 底部进度条复用服务端续播进度，看完的集显示对勾，键盘/遥控均支持直接激活。
+class _EpisodeCell extends StatefulWidget {
   const _EpisodeCell({
     super.key,
     required this.choice,
     required this.selected,
     required this.enabled,
     required this.switching,
+    required this.isTelevision,
     required this.onTap,
     this.autofocus = false,
   });
@@ -462,17 +489,67 @@ class _EpisodeCell extends StatelessWidget {
   final bool selected;
   final bool enabled;
   final bool switching;
+  final bool isTelevision;
   final VoidCallback onTap;
   final bool autofocus;
 
   @override
+  State<_EpisodeCell> createState() => _EpisodeCellState();
+}
+
+class _EpisodeCellState extends State<_EpisodeCell> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  void didUpdateWidget(_EpisodeCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && (_hovered || _pressed)) {
+      _hovered = false;
+      _pressed = false;
+    }
+  }
+
+  void _activate() {
+    if (widget.enabled) widget.onTap();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final radius = BorderRadius.circular(LumaRadii.medium);
-    final background = selected
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHighest.withValues(alpha: 0.55);
+    final surfaces = context.lumaSurfaces;
+    final choice = widget.choice;
+    final selected = widget.selected;
+    final radius = BorderRadius.circular(LumaRadii.large);
+    final focusWidth = widget.isTelevision ? LumaTvLayout.focusStroke : 2.0;
+
+    final baseBg = selected ? surfaces.accentTint : surfaces.sunken;
+    final background = !widget.enabled
+        ? baseBg.withValues(alpha: LumaOpacity.disabled)
+        : _pressed
+        ? Color.alphaBlend(
+            (selected ? surfaces.accent : surfaces.ink).withValues(alpha: 0.12),
+            baseBg,
+          )
+        : _hovered
+        ? Color.alphaBlend(
+            (selected ? surfaces.accent : surfaces.ink).withValues(alpha: 0.06),
+            baseBg,
+          )
+        : baseBg;
+
+    final titleColor = !widget.enabled
+        ? surfaces.faint
+        : selected
+        ? surfaces.accentText
+        : surfaces.ink;
+    final subtitleColor = !widget.enabled
+        ? surfaces.faint
+        : selected
+        ? surfaces.accentText.withValues(alpha: 0.88)
+        : surfaces.muted;
+
     final progress =
         choice.progressMs != null &&
             choice.durationMs != null &&
@@ -480,98 +557,166 @@ class _EpisodeCell extends StatelessWidget {
         ? (choice.progressMs! / choice.durationMs!).clamp(0.0, 1.0)
         : 0.0;
     final title = choice.episode != null ? '${choice.episode}' : choice.label;
+
     return Semantics(
       button: true,
       selected: selected,
-      enabled: enabled,
+      enabled: widget.enabled,
       label: choice.description ?? choice.label,
-      child: Material(
-        color: background,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          autofocus: autofocus,
-          onTap: enabled ? onTap : null,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: selected
-                  ? Border.all(color: scheme.primary, width: LumaStroke.focused)
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          autofocus: widget.autofocus,
+          canRequestFocus: widget.enabled,
+          skipTraversal: !widget.enabled,
+          descendantsAreFocusable: false,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          child: MouseRegion(
+            cursor: widget.enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onEnter: (_) {
+              if (widget.enabled && !_hovered) setState(() => _hovered = true);
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: widget.enabled
+                  ? (_) {
+                      if (!_pressed) setState(() => _pressed = true);
+                    }
                   : null,
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: LumaSpacing.sm,
-              vertical: LumaSpacing.xxs,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              onTapUp: widget.enabled
+                  ? (_) {
+                      if (_pressed) setState(() => _pressed = false);
+                    }
+                  : null,
+              onTapCancel: widget.enabled
+                  ? () {
+                      if (_pressed) setState(() => _pressed = false);
+                    }
+                  : null,
+              onTap: widget.enabled ? _activate : null,
+              child: AnimatedContainer(
+                duration: LumaMotion.forContext(context, LumaMotion.fast),
+                curve: LumaMotion.standard,
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: radius,
+                  border: selected
+                      ? Border.all(
+                          color: surfaces.accent,
+                          width: LumaStroke.focused,
+                        )
+                      : null,
+                ),
+                foregroundDecoration: _focused
+                    ? BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: surfaces.accent,
+                          width: focusWidth,
+                        ),
+                      )
+                    : null,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: LumaSpacing.sm,
+                  vertical: LumaSpacing.xxs,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: titleColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (widget.switching)
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                surfaces.accent,
+                              ),
+                            ),
+                          )
+                        else if (selected)
+                          Icon(
+                            Icons.play_arrow_rounded,
+                            size: 18,
+                            color: surfaces.accentText,
+                          )
+                        else if (choice.completed)
+                          Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: surfaces.muted,
+                          ),
+                      ],
+                    ),
+                    if (selected || choice.title != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        selected ? '正在播放' : (choice.title ?? ''),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: selected
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurface,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: subtitleColor,
                         ),
                       ),
-                    ),
-                    if (switching)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else if (selected)
-                      Icon(
-                        Icons.play_arrow_rounded,
-                        size: 18,
-                        color: scheme.onPrimaryContainer,
-                      )
-                    else if (choice.completed)
-                      Icon(
-                        Icons.check_rounded,
-                        size: 16,
-                        color: scheme.onSurfaceVariant,
+                    ],
+                    if (progress > 0 && !choice.completed) ...[
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(LumaRadii.pill),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 3,
+                          backgroundColor: surfaces.raised.withValues(
+                            alpha: 0.65,
+                          ),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            surfaces.accent,
+                          ),
+                        ),
                       ),
+                    ],
                   ],
                 ),
-                if (selected || choice.title != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    selected ? '正在播放' : (choice.title ?? ''),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: selected
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                if (progress > 0 && !choice.completed) ...[
-                  const SizedBox(height: 4),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 3,
-                      backgroundColor: scheme.surfaceContainerHigh,
-                      valueColor: AlwaysStoppedAnimation(
-                        selected ? scheme.onPrimaryContainer : scheme.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -580,7 +725,7 @@ class _EpisodeCell extends StatelessWidget {
   }
 }
 
-/// 清晰度网格：等宽 pill，当前项描边 + 对勾，描述行展示版本/编码信息。
+/// 清晰度网格：等宽胶囊/圆角卡，当前项以琥珀浅底 + 描边与勾选标识，描述行展示编码信息。
 class _QualityGrid extends StatelessWidget {
   const _QualityGrid({
     required this.choices,
@@ -589,6 +734,7 @@ class _QualityGrid extends StatelessWidget {
     required this.switching,
     required this.pendingMediaId,
     required this.autofocusSelected,
+    required this.isTelevision,
     required this.onChoose,
   });
 
@@ -598,13 +744,20 @@ class _QualityGrid extends StatelessWidget {
   final bool switching;
   final String? pendingMediaId;
   final bool autofocusSelected;
+  final bool isTelevision;
   final ValueChanged<PlayerMediaChoice> onChoose;
 
   @override
   Widget build(BuildContext context) {
+    final hasDescription = choices.any((choice) => choice.description != null);
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1);
         final columns = (constraints.maxWidth / 128).floor().clamp(2, 4);
+        final extent = math.max(
+          LumaLayout.minTapTarget,
+          (hasDescription ? 56.0 : 42.0) * textScale + 8,
+        );
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -613,7 +766,7 @@ class _QualityGrid extends StatelessWidget {
             crossAxisCount: columns,
             mainAxisSpacing: LumaSpacing.xs,
             crossAxisSpacing: LumaSpacing.xs,
-            childAspectRatio: 2.6,
+            mainAxisExtent: extent,
           ),
           itemCount: choices.length,
           itemBuilder: (context, index) {
@@ -629,6 +782,7 @@ class _QualityGrid extends StatelessWidget {
                 autofocus: autofocusSelected && selected,
                 enabled: !switching,
                 switching: switching && choice.mediaId == pendingMediaId,
+                isTelevision: isTelevision,
                 onTap: () => onChoose(choice),
               ),
             );
@@ -639,7 +793,8 @@ class _QualityGrid extends StatelessWidget {
   }
 }
 
-/// 等宽选择 pill：清晰度/倍速共用；选中描边、获焦强描边、禁用降透明、切换中行内转圈。
+/// 等宽选择胶囊/卡片：清晰度与倍速共用；单行项呈全胶囊圆角，含副标题项呈 16dp 柔和圆角，
+/// 未选为 sunken 底面，选中为 accentTint + 琥珀描边，获焦呈现琥珀焦点环。
 class _ChoicePill extends StatefulWidget {
   const _ChoicePill({
     super.key,
@@ -648,6 +803,7 @@ class _ChoicePill extends StatefulWidget {
     required this.selected,
     required this.enabled,
     required this.switching,
+    required this.isTelevision,
     required this.onTap,
     this.autofocus = false,
   });
@@ -657,6 +813,7 @@ class _ChoicePill extends StatefulWidget {
   final bool selected;
   final bool enabled;
   final bool switching;
+  final bool isTelevision;
   final VoidCallback onTap;
   final bool autofocus;
 
@@ -665,99 +822,195 @@ class _ChoicePill extends StatefulWidget {
 }
 
 class _ChoicePillState extends State<_ChoicePill> {
+  bool _hovered = false;
+  bool _pressed = false;
   bool _focused = false;
+
+  @override
+  void didUpdateWidget(_ChoicePill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && (_hovered || _pressed)) {
+      _hovered = false;
+      _pressed = false;
+    }
+  }
+
+  void _activate() {
+    if (widget.enabled) widget.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final radius = BorderRadius.circular(LumaRadii.medium);
+    final surfaces = context.lumaSurfaces;
     final selected = widget.selected;
+    final radius = BorderRadius.circular(
+      widget.description == null ? LumaRadii.pill : LumaRadii.large,
+    );
+    final focusWidth = widget.isTelevision ? LumaTvLayout.focusStroke : 2.0;
+
+    final baseBg = selected ? surfaces.accentTint : surfaces.sunken;
+    final background = !widget.enabled
+        ? baseBg.withValues(alpha: LumaOpacity.disabled)
+        : _pressed
+        ? Color.alphaBlend(
+            (selected ? surfaces.accent : surfaces.ink).withValues(alpha: 0.12),
+            baseBg,
+          )
+        : _hovered
+        ? Color.alphaBlend(
+            (selected ? surfaces.accent : surfaces.ink).withValues(alpha: 0.06),
+            baseBg,
+          )
+        : baseBg;
+
+    final fgColor = !widget.enabled
+        ? surfaces.faint
+        : selected
+        ? surfaces.accentText
+        : surfaces.ink;
+    final descColor = !widget.enabled
+        ? surfaces.faint
+        : selected
+        ? surfaces.accentText.withValues(alpha: 0.85)
+        : surfaces.muted;
+
     return Semantics(
       button: true,
       selected: selected,
       enabled: widget.enabled,
-      child: Material(
-        color: selected
-            ? scheme.primaryContainer
-            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
           autofocus: widget.autofocus,
+          canRequestFocus: widget.enabled,
+          skipTraversal: !widget.enabled,
+          descendantsAreFocusable: false,
           onFocusChange: (focused) {
             if (_focused != focused) setState(() => _focused = focused);
           },
-          onTap: widget.enabled ? widget.onTap : null,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: _focused
-                  ? Border.all(
-                      color: scheme.onSurface,
-                      width: LumaStroke.focused,
-                    )
-                  : selected
-                  ? Border.all(color: scheme.primary, width: LumaStroke.focused)
+          child: MouseRegion(
+            cursor: widget.enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onEnter: (_) {
+              if (widget.enabled && !_hovered) setState(() => _hovered = true);
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: widget.enabled
+                  ? (_) {
+                      if (!_pressed) setState(() => _pressed = true);
+                    }
                   : null,
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: LumaSpacing.sm,
-              vertical: LumaSpacing.xs,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(
+              onTapUp: widget.enabled
+                  ? (_) {
+                      if (_pressed) setState(() => _pressed = false);
+                    }
+                  : null,
+              onTapCancel: widget.enabled
+                  ? () {
+                      if (_pressed) setState(() => _pressed = false);
+                    }
+                  : null,
+              onTap: widget.enabled ? _activate : null,
+              child: AnimatedContainer(
+                duration: LumaMotion.forContext(context, LumaMotion.fast),
+                curve: LumaMotion.standard,
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: radius,
+                  border: selected
+                      ? Border.all(
+                          color: surfaces.accent,
+                          width: LumaStroke.focused,
+                        )
+                      : null,
+                ),
+                foregroundDecoration: _focused
+                    ? BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: surfaces.accent,
+                          width: focusWidth,
+                        ),
+                      )
+                    : null,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: LumaSpacing.sm,
+                  vertical: LumaSpacing.xs,
+                ),
+                child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        widget.label,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            widget.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: fgColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (widget.switching) ...[
+                          const SizedBox(width: 6),
+                          SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                surfaces.accent,
+                              ),
+                            ),
+                          ),
+                        ] else if (selected) ...[
+                          const SizedBox(width: 4),
+                          Icon(Icons.check_rounded, size: 16, color: fgColor),
+                        ],
+                      ],
+                    ),
+                    if (widget.description != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.description!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: selected
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurface,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: descColor,
                         ),
-                      ),
-                    ),
-                    if (widget.switching) ...[
-                      const SizedBox(width: 6),
-                      const SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ] else if (selected) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.check_rounded,
-                        size: 16,
-                        color: scheme.onPrimaryContainer,
                       ),
                     ],
                   ],
                 ),
-                if (widget.description != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.description!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: selected
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -766,89 +1019,63 @@ class _ChoicePillState extends State<_ChoicePill> {
   }
 }
 
-/// 倍速面板：固定档位的等宽 pill 网格，当前倍速高亮描边。
+/// 倍速面板：固定档位的等宽全胶囊网格，当前倍速以琥珀浅底 + 描边高亮。
 class _SpeedPanel extends StatelessWidget {
-  const _SpeedPanel({required this.controller});
+  const _SpeedPanel({required this.controller, required this.isTelevision});
 
   final PlayerController controller;
+  final bool isTelevision;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final current = controller.speed;
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              LumaLayout.pagePaddingH,
-              LumaSpacing.sm,
-              LumaLayout.pagePaddingH,
-              LumaSpacing.lg,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text('倍速', style: theme.textTheme.titleLarge),
-                    ),
-                    IconButton(
-                      tooltip: '关闭',
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: LumaSpacing.sm),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = (constraints.maxWidth / 96).floor().clamp(
-                      3,
-                      5,
-                    );
-                    return GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: columns,
-                      mainAxisSpacing: LumaSpacing.xs,
-                      crossAxisSpacing: LumaSpacing.xs,
-                      childAspectRatio: 2.6,
-                      children: [
-                        for (final speed in kTvPlaybackSpeeds)
-                          _ChoicePill(
-                            key: ValueKey('player-speed-$speed'),
-                            label: speed == 1 ? '1.0×' : '$speed×',
-                            selected: (speed - current).abs() < 0.001,
-                            autofocus: (speed - current).abs() < 0.001,
-                            enabled: true,
-                            switching: false,
-                            onTap: () => Navigator.of(context).pop(speed),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(1);
+            final columns = (constraints.maxWidth / 96).floor().clamp(3, 5);
+            final extent = math.max(
+              LumaLayout.minTapTarget,
+              40.0 * textScale + 8,
+            );
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: LumaSpacing.xs,
+                crossAxisSpacing: LumaSpacing.xs,
+                mainAxisExtent: extent,
+              ),
+              itemCount: kTvPlaybackSpeeds.length,
+              itemBuilder: (context, index) {
+                final speed = kTvPlaybackSpeeds[index];
+                final label = speed == speed.roundToDouble()
+                    ? '${speed.toStringAsFixed(1)}×'
+                    : '$speed×';
+                final selected = (speed - current).abs() < 0.001;
+                return _ChoicePill(
+                  key: ValueKey('player-speed-$speed'),
+                  label: label,
+                  selected: selected,
+                  autofocus: selected,
+                  enabled: true,
+                  switching: false,
+                  isTelevision: isTelevision,
+                  onTap: () => Navigator.of(context).pop(speed),
+                );
+              },
+            );
+          },
         );
       },
     );
   }
 }
 
-/// 面板空态与加载失败态的占位信息。
+/// 面板空态与加载失败态的占位信息；采用软底图标井与自研次级按钮，不铺陈线框。
 class _PanelMessage extends StatelessWidget {
   const _PanelMessage({required this.icon, required this.message, this.action});
 
@@ -859,21 +1086,34 @@ class _PanelMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: LumaSpacing.lg),
+      padding: const EdgeInsets.symmetric(vertical: LumaSpacing.md),
       child: Column(
         children: [
-          Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: surfaces.sunken,
+            ),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(
+                icon,
+                size: LumaIconSize.inline,
+                color: surfaces.muted,
+              ),
+            ),
+          ),
           const SizedBox(height: LumaSpacing.sm),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: theme.textTheme.bodyMedium?.copyWith(color: surfaces.muted),
           ),
           if (action != null) ...[
-            const SizedBox(height: LumaSpacing.md),
+            const SizedBox(height: LumaSpacing.sm),
             action!,
           ],
         ],

@@ -19,6 +19,7 @@ import 'package:luma/app/controllers/settings_controller.dart';
 import 'package:luma/data/storage/theme_preference_store.dart';
 import 'package:luma/features/settings/widgets/theme_mode_button.dart';
 import 'package:luma/features/shell/widgets/tv_field_gate.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   for (final size in [const Size(1280, 720), const Size(960, 540)]) {
@@ -39,7 +40,7 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse);
       await _press(tester, LogicalKeyboardKey.select);
       expect(
-        tester.widget<TextField>(_field('IP 地址')).focusNode!.hasFocus,
+        tester.widget<TextField>(_field('服务器地址')).focusNode!.hasFocus,
         isTrue,
       );
       await _press(tester, LogicalKeyboardKey.escape);
@@ -64,10 +65,10 @@ void main() {
         find.byKey(const ValueKey('tv-connection-fields')),
       );
       expect(intro.bottom, lessThan(fields.top));
-      await tester.ensureVisible(find.widgetWithText(FilledButton, '立即连接'));
+      await tester.ensureVisible(find.widgetWithText(LumaButton, '立即连接'));
       await tester.pumpAndSettle();
       expect(
-        find.widgetWithText(FilledButton, '立即连接').hitTestable(),
+        find.widgetWithText(LumaButton, '立即连接').hitTestable(),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -88,12 +89,12 @@ void main() {
     await _press(tester, LogicalKeyboardKey.arrowDown);
     expect(_rowFocused(tester, 'alias'), isTrue);
     await _press(tester, LogicalKeyboardKey.select);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
     await _press(tester, LogicalKeyboardKey.select);
     await tester.enterText(find.byType(TextField), '客厅影库');
     await _press(tester, LogicalKeyboardKey.escape);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('luma-sheet-dialog')), findsOneWidget);
     await _press(tester, LogicalKeyboardKey.escape);
     expect(_rowFocused(tester, 'alias'), isTrue);
     await _press(tester, LogicalKeyboardKey.arrowDown);
@@ -126,9 +127,13 @@ void main() {
       expect(_rowFocused(tester, id), isTrue);
     }
     await _press(tester, LogicalKeyboardKey.select);
-    expect(find.widgetWithText(TextButton, '取消').hitTestable(), findsOneWidget);
+    final confirmDialog = find.byKey(const ValueKey('luma-sheet-dialog'));
     expect(
-      find.widgetWithText(FilledButton, '断开').hitTestable(),
+      find.descendant(of: confirmDialog, matching: find.text('取消')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: confirmDialog, matching: find.text('断开')).hitTestable(),
       findsOneWidget,
     );
     await _press(tester, LogicalKeyboardKey.arrowRight);
@@ -152,11 +157,14 @@ void main() {
       expect(find.byType(ServerSettingsCard), findsOneWidget);
       expect(find.byKey(const ValueKey('tv-settings-actions')), findsNothing);
 
-      await tester.tap(find.byTooltip('主题：跟随系统'));
+      final themeControl = find.byKey(
+        const ValueKey('settings-theme-segmented'),
+      );
+      expect(themeControl, findsOneWidget);
+      await tester.tap(
+        find.descendant(of: themeControl, matching: find.text('深色')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('深色'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('主题：深色'), findsOneWidget);
       expect(dependencies.settings.themeMode, ThemeMode.dark);
       expect(store.writes, [ThemeMode.dark]);
 

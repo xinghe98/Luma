@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme.dart';
 import '../../../shared/states/skeleton.dart';
 
-/// “已选 N 张 · 共 X MB”一行摘要；小屏随页面内边距换行。
+/// “已选 N 张 · XX MB”一行摘要；使用等宽数字与次要文本色，小屏自然换行。
 class UploadQueueSummary extends StatelessWidget {
   const UploadQueueSummary({
     super.key,
@@ -18,19 +18,18 @@ class UploadQueueSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
-      child: Text(
-        '已选 $count 张 · 共 ${formatUploadBytes(bytes)}',
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+    final surfaces = context.lumaSurfaces;
+    return Text(
+      '已选 $count 张 · ${formatUploadBytes(bytes)}',
+      style: theme.textTheme.labelMedium?.copyWith(
+        color: surfaces.muted,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
 }
 
-/// 上传列表与摘要共用的字节格式化；与 tiles 保持一致精度。
+/// 上传队列与摘要共用的字节格式化；与缩略图格保持一致精度。
 String formatUploadBytes(int bytes) {
   if (bytes >= 1024 * 1024) {
     final value = bytes / (1024 * 1024);
@@ -40,18 +39,42 @@ String formatUploadBytes(int bytes) {
   return '$bytes B';
 }
 
-/// 来源加载骨架：与选择器行高相近，不替换既有队列内容。
+/// 来源加载骨架：匹配目录卡、摘要与缩略图格层级，不替换既有队列内容。
 class UploadSourcesSkeleton extends StatelessWidget {
   const UploadSourcesSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SkeletonBox(height: 72),
+      SkeletonBox(height: 68, radius: LumaRadii.card),
       SizedBox(height: LumaSpacing.lg),
-      SkeletonBox(height: 96),
+      SkeletonBox(width: 140, height: 14),
       SizedBox(height: LumaSpacing.sm),
-      SkeletonBox(height: 56),
+      Row(
+        children: [
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: SkeletonBox(radius: LumaRadii.poster),
+            ),
+          ),
+          SizedBox(width: LumaSpacing.sm),
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: SkeletonBox(radius: LumaRadii.poster),
+            ),
+          ),
+          SizedBox(width: LumaSpacing.sm),
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: SkeletonBox(radius: LumaRadii.poster),
+            ),
+          ),
+        ],
+      ),
     ],
   );
 }

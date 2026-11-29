@@ -31,7 +31,7 @@ void main() {
       media: media,
       page: MediaDetailPage(mediaId: media.item.id, initialItem: media.item),
     );
-    final play = find.byType(FilledButton);
+    final play = find.byKey(const ValueKey('detail-primary-action'));
     final favorite = find.byKey(const ValueKey('detail-favorite-action'));
     expect(_node(tester, play).hasPrimaryFocus, isTrue);
     final header = find.byKey(const ValueKey('tv-media-viewing-header'));
@@ -70,7 +70,7 @@ void main() {
       );
       final action = unavailable
           ? find.byKey(const ValueKey('detail-favorite-action'))
-          : find.byType(FilledButton);
+          : find.byKey(const ValueKey('detail-primary-action'));
       expect(_node(tester, action).hasPrimaryFocus, isTrue);
       _expectVisible(tester, action);
       if (unavailable) {

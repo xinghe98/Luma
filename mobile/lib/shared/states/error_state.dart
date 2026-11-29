@@ -1,7 +1,9 @@
-// 通用错误状态支持完整页面和保留旧内容时的紧凑提示。
+// 通用错误状态支持完整页面与保留旧内容时的行内柔和横幅（LumaBanner）。
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../ui/luma_banner.dart';
+import '../ui/luma_button.dart';
 import 'empty_state.dart';
 
 /// 展示可配置的错误说明并触发重试，不负责管理请求状态。
@@ -26,54 +28,18 @@ class ErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (compact) {
-      final theme = Theme.of(context);
-      final scheme = theme.colorScheme;
       return Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: LumaLayout.pagePaddingH,
           vertical: LumaSpacing.xs,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: scheme.errorContainer,
-            borderRadius: BorderRadius.circular(LumaRadii.medium),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(LumaSpacing.sm),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, color: scheme.onErrorContainer),
-                const SizedBox(width: LumaSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: scheme.onErrorContainer,
-                        ),
-                      ),
-                      const SizedBox(height: LumaSpacing.xxs),
-                      Text(
-                        message,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onErrorContainer,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: retryLabel,
-                  onPressed: onRetry,
-                  color: scheme.onErrorContainer,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-          ),
+        child: LumaBanner(
+          tone: LumaBannerTone.error,
+          icon: icon,
+          title: title,
+          message: message,
+          actionLabel: retryLabel,
+          onAction: onRetry,
         ),
       );
     }
@@ -81,10 +47,10 @@ class ErrorState extends StatelessWidget {
       icon: icon,
       title: title,
       message: message,
-      action: FilledButton.icon(
+      action: LumaButton(
+        label: retryLabel,
+        icon: Icons.refresh_rounded,
         onPressed: onRetry,
-        icon: const Icon(Icons.refresh_rounded),
-        label: Text(retryLabel),
       ),
     );
   }

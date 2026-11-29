@@ -647,6 +647,27 @@ void main() {
       expect(harness.escapeCalls, 2);
       expect(harness.backCalls, 1);
     });
+
+    testWidgets('播完覆盖层在 TV 端以 LumaButton 自动聚焦重播并响应确认键', (tester) async {
+      final harness = _TvSceneHarness.create();
+      addTearDown(harness.dispose);
+      await harness.pump(tester);
+
+      harness.fake.emitCompleted(true);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('已播放完毕'), findsOneWidget);
+      expect(find.text('重播'), findsOneWidget);
+      expect(find.text('返回'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(harness.player.completed, isFalse);
+      expect(harness.player.playing, isTrue);
+    });
   });
 }
 
@@ -953,4 +974,10 @@ class _FakePlatformPlayer extends PlatformPlayer {
 
   /// 发出原生错误事件，由控制器异步转换为可重试状态。
   void emitError(String message) => errorController.add(message);
+
+  /// 发出播放完成事件，用于验证播完覆盖层的焦点与重播动作。
+  void emitCompleted(bool value) {
+    state = state.copyWith(completed: value);
+    completedController.add(value);
+  }
 }

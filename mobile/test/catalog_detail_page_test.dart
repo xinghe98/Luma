@@ -1,14 +1,16 @@
-// 作品详情页测试覆盖刮削资料的渐进展示，确保刷新时保留已有内容。
+// 作品详情页测试覆盖刮削资料渐进展示、浮起返回钮不变量、单收藏入口与多版本/剧集懒加载。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma/core/theme.dart';
 import 'package:luma/data/models/api_catalog.dart';
 import 'package:luma/data/repositories/catalog_repository.dart';
 import 'package:luma/features/catalog/catalog_detail_page.dart';
 import 'package:luma/features/catalog/widgets/catalog_detail_hero.dart';
 import 'package:luma/features/catalog/widgets/catalog_detail_sections.dart';
 import 'package:luma/shared/media/authenticated_media_image.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   testWidgets('catalog hero keeps poster and metadata side by side on phones', (
@@ -37,6 +39,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: Scaffold(
           body: Center(
             child: SizedBox(
@@ -78,7 +81,7 @@ void main() {
       kind: CatalogKind.movie,
       title: '三体',
       year: 2023,
-      mediaCount: 1,
+      mediaCount: 2,
       episodeCount: 0,
       completedCount: 0,
       playableMediaId: 'media-1',
@@ -86,14 +89,14 @@ void main() {
       posterUrl: '',
       durationMs: 3600000,
       resolution: '1920×1080',
-      progressMs: 0,
+      progressMs: 600000,
       completed: false,
       updatedAt: DateTime(2026, 7, 25),
       overview: '一段跨越时空的故事。',
       certification: 'PG-13',
       communityRating: 8.4,
-      genres: [CatalogNamedValue(id: '18', name: '剧情')],
-      credits: [
+      genres: const [CatalogNamedValue(id: '18', name: '剧情')],
+      credits: const [
         CatalogCredit(
           personId: 'person-1',
           name: '演员',
@@ -117,11 +120,25 @@ void main() {
           completed: false,
           selected: true,
         ),
+        CatalogVersion(
+          mediaId: 'movie-1080p',
+          label: '1080p H264',
+          fileSize: 1073741824,
+          durationMs: 3600000,
+          resolution: '1920×1080',
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          audioTrackCount: 1,
+          progressMs: 0,
+          completed: false,
+          selected: false,
+        ),
       ],
     );
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.dark(),
         home: CatalogDetailPage(
           catalogId: item.id,
           initialItem: item,
@@ -134,29 +151,32 @@ void main() {
     );
     await tester.pump();
 
-    final backButton = tester.widget<IconButton>(
-      find.byKey(const ValueKey('catalog-detail-back')),
+    final backFinder = find.byKey(const ValueKey('catalog-detail-back'));
+    final backButton = tester.widget<LumaIconButton>(backFinder);
+    expect(backButton.variant, LumaIconButtonVariant.floating);
+    expect(tester.getSize(backFinder), const Size.square(48));
+    final backCircle = tester.widget<AnimatedContainer>(
+      find.descendant(of: backFinder, matching: find.byType(AnimatedContainer)),
     );
     expect(
-      backButton.style?.backgroundColor?.resolve({}),
-      Theme.of(
-        tester.element(find.byKey(const ValueKey('catalog-detail-back'))),
-      ).colorScheme.surfaceContainerHigh.withValues(alpha: 0.9),
+      (backCircle.decoration! as BoxDecoration).color,
+      LumaColors.brandPaper,
     );
-    expect(backButton.style?.shape?.resolve({}), isA<CircleBorder>());
-    expect(
-      tester.getSize(find.byKey(const ValueKey('catalog-detail-back'))),
-      const Size.square(48),
-    );
+    expect((backCircle.decoration! as BoxDecoration).shape, BoxShape.circle);
+
     expect(find.text('剧情'), findsOneWidget);
     expect(find.text('★ 8.4'), findsOneWidget);
+    expect(find.textContaining('1920×1080'), findsNothing);
     expect(
-      find.descendant(of: find.byType(FilledButton), matching: find.text('播放')),
+      find.descendant(
+        of: find.byKey(const ValueKey('catalog-detail-play')),
+        matching: find.text('继续观看 · 剩 50 分钟'),
+      ),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: find.byType(OutlinedButton),
+        of: find.byKey(const ValueKey('catalog-detail-replay')),
         matching: find.text('从头播放'),
       ),
       findsOneWidget,
@@ -171,8 +191,9 @@ void main() {
     final avatarSize = tester.getSize(find.byType(ClipOval));
     expect(avatarSize.width, avatarSize.height);
     expect(avatarSize.width, 56);
-    expect(find.text('本库其他版本'), findsOneWidget);
+    expect(find.text('版本'), findsOneWidget);
     expect(find.text('4K HEVC'), findsOneWidget);
+    expect(find.text('1080p H264'), findsOneWidget);
     expect(find.text('资料正在更新'), findsOneWidget);
   });
 
@@ -201,6 +222,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: CatalogDetailPage(
           catalogId: item.id,
           initialItem: item,
@@ -212,11 +234,12 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.text('加入喜欢'), findsNothing);
     await tester.tap(find.byTooltip('收藏'));
     await tester.pump();
 
     expect(repository.favoriteCalls, 1);
-    expect(find.text('已收藏'), findsOneWidget);
+    expect(find.byTooltip('取消收藏'), findsOneWidget);
   });
 
   testWidgets('catalog detail waits for the route transition before refresh', (
@@ -245,6 +268,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
@@ -346,6 +370,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: CatalogDetailPage(
           catalogId: item.id,
           initialItem: item,
@@ -373,6 +398,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: LumaTheme.light(),
           home: CatalogDetailPage(
             catalogId: item.id,
             initialItem: item,
@@ -387,6 +413,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('保留的作品'), findsOneWidget);
+      expect(find.byType(LumaBanner), findsOneWidget);
       expect(find.text('作品资料刷新失败，当前仍显示上次内容。'), findsOneWidget);
       repository.failDetail = false;
       await tester.tap(find.text('重试'));
@@ -405,6 +432,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: LumaTheme.light(),
           home: CatalogDetailPage(
             catalogId: item.id,
             initialItem: item,
@@ -422,7 +450,7 @@ void main() {
       repository.detailCompleter!.complete(item);
       await tester.pump();
 
-      expect(find.text('已收藏'), findsOneWidget);
+      expect(find.byTooltip('取消收藏'), findsOneWidget);
       repository.favoriteCompleter!.complete(
         const CatalogFavorite(favorite: true, revision: 1),
       );
@@ -442,6 +470,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: LumaTheme.light(),
           home: MediaQuery(
             data: const MediaQueryData(
               size: Size(320, 700),
@@ -464,12 +493,14 @@ void main() {
       expect(find.text('很长的作品标题也必须完整适配窄屏'), findsOneWidget);
     },
   );
+
   testWidgets('catalog warmup failure does not show a refresh banner', (
     tester,
   ) async {
     final item = _compactCatalogItem('预热失败仍可浏览');
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: CatalogDetailPage(
           catalogId: item.id,
           initialItem: item,
@@ -481,6 +512,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(LumaBanner), findsNothing);
     expect(find.byType(MaterialBanner), findsNothing);
     expect(find.text('作品资料刷新失败，当前仍显示上次内容。'), findsNothing);
   });
@@ -492,6 +524,7 @@ void main() {
     final warmCalls = repository.warmCalls;
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: CatalogDetailPage(
           catalogId: item.id,
           repository: repository,
@@ -528,6 +561,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: CatalogDetailPage(
           catalogId: item.id,
           initialItem: item,
@@ -556,7 +590,7 @@ void main() {
             widget is AuthenticatedMediaImage && widget.path == '/poster',
       ),
     );
-    expect(widePoster.width, closeTo(208, 0.1));
+    expect(widePoster.width, closeTo(240, 0.1));
     expect(find.byType(CatalogDetailHero), findsOneWidget);
   });
 }

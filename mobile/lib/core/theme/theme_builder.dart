@@ -93,8 +93,10 @@ final class LumaThemeBuilder {
 
     final scaffold = isDark ? LumaColors.darkSurface : LumaColors.lightSurface;
     final extras = isDark ? LumaExtras.dark : LumaExtras.light;
-    final radiusMd = BorderRadius.circular(LumaRadii.medium);
-    final buttonShape = RoundedRectangleBorder(borderRadius: radiusMd);
+    final surfaces = isDark ? LumaSurfaces.dark : LumaSurfaces.light;
+    final elevation = isDark ? LumaElevation.dark : LumaElevation.light;
+    final radiusMd = BorderRadius.circular(LumaRadii.large);
+    final buttonShape = const StadiumBorder();
 
     final base = ThemeData(
       useMaterial3: true,
@@ -103,7 +105,9 @@ final class LumaThemeBuilder {
       scaffoldBackgroundColor: scaffold,
       fontFamily: LumaTypography.fontFamily,
       fontFamilyFallback: LumaTypography.fontFamilyFallback,
-      extensions: [extras],
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      extensions: [extras, surfaces, elevation],
     );
 
     final textTheme = LumaTypography.buildTextTheme(base.textTheme);

@@ -1,6 +1,6 @@
-// 手机底栏与宽屏侧栏共用的导航项、滑动胶囊和延迟选中逻辑。
+// 手机底栏与宽屏侧栏共用的导航项与滑动胶囊组件。
 // 胶囊几何由外层栏计算并传入，导航项只负责同一位置的悬停、按压、焦点反馈。
-// 选中态先提交目标分支首帧，再在下一帧启动胶囊滑动，避免两者争抢同一帧。
+// 选中态与胶囊动画随分支切换在首帧立即同步更新。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
@@ -8,48 +8,6 @@ import '../app_destination.dart';
 
 /// 导航项内容排布：底栏与收起侧栏为图标在上，展开侧栏为图标与文字同行。
 enum NavigationItemLayout { stacked, inline }
-
-/// 延迟同步视觉选中项：路由先切换分支，下一帧再移动胶囊和切换图标。
-///
-/// 使用方实现 [selectedBranch]，读取 [visualBranch] 绘制选中态；连续快速切换时
-/// 只保留最后一次目标，过期回调会被丢弃。
-mixin DeferredNavigationSelection<T extends StatefulWidget> on State<T> {
-  /// 路由当前分支序号，即语义上的选中项。
-  int get selectedBranch;
-
-  /// 当前用于绘制的分支序号，可能比 [selectedBranch] 晚一帧。
-  late int visualBranch;
-  int? _scheduledBranch;
-
-  @override
-  void initState() {
-    super.initState();
-    visualBranch = selectedBranch;
-  }
-
-  @override
-  void didUpdateWidget(T oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (selectedBranch != visualBranch && selectedBranch != _scheduledBranch) {
-      _scheduleVisualBranch(selectedBranch);
-    }
-  }
-
-  void _scheduleVisualBranch(int branch) {
-    _scheduledBranch = branch;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _scheduledBranch != branch) return;
-      _scheduledBranch = null;
-      if (selectedBranch != branch) {
-        if (selectedBranch != visualBranch) {
-          _scheduleVisualBranch(selectedBranch);
-        }
-        return;
-      }
-      setState(() => visualBranch = branch);
-    });
-  }
-}
 
 /// 按槽位进度 [t] 在相邻胶囊矩形之间分段插值，跨多个槽位时依次经过中间项。
 ///
@@ -61,17 +19,17 @@ Rect lerpNavigationSlots(List<Rect> rects, double t) {
   return Rect.lerp(rects[lower], rects[upper], clamped - lower)!;
 }
 
-/// 选中项背后的主色淡胶囊；位置与动画由外层栏控制。
+/// 选中项背后的琥珀浅底胶囊；外层栏通过合成层平移驱动位移，自身隔离重绘边界。
 class NavigationCapsule extends StatelessWidget {
   const NavigationCapsule({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final surfaces = context.lumaSurfaces;
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.primary.withValues(alpha: LumaOpacity.selected),
+          color: surfaces.accentTint,
           borderRadius: BorderRadius.circular(LumaRadii.badge),
         ),
       ),
@@ -90,19 +48,19 @@ class NavigationItem extends StatefulWidget {
     required this.layout,
     required this.capsule,
     required this.selected,
-    required this.semanticallySelected,
+    bool? semanticallySelected,
     required this.onTap,
     this.semanticsKey,
-  });
+  }) : semanticallySelected = semanticallySelected ?? selected;
 
   final AppDestination destination;
   final NavigationItemLayout layout;
   final Rect capsule;
 
-  /// 视觉选中：决定图标、颜色与字重，可能比语义选中晚一帧。
+  /// 视觉选中状态：决定图标、颜色与字重，随分支切换立即更新。
   final bool selected;
 
-  /// 语义选中：读屏与测试依据，随路由立即更新。
+  /// 语义选中状态：供读屏与测试读取，默认与 [selected] 一致。
   final bool semanticallySelected;
   final VoidCallback onTap;
 
@@ -121,10 +79,13 @@ class _NavigationItemState extends State<NavigationItem> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final surfaces = context.lumaSurfaces;
     final destination = widget.destination;
     final selected = widget.selected;
-    final contentColor = selected ? colors.primary : colors.onSurfaceVariant;
+    final selectedColor = surfaces.isDark
+        ? surfaces.accent
+        : surfaces.accentText;
+    final contentColor = selected ? selectedColor : surfaces.muted;
     final overlayOpacity = _pressed
         ? LumaOpacity.pressed
         : _hovered
@@ -183,7 +144,7 @@ class _NavigationItemState extends State<NavigationItem> {
                     color: contentColor.withValues(alpha: overlayOpacity),
                     shape: StadiumBorder(
                       side: showFocusRing
-                          ? BorderSide(color: colors.primary, width: 2)
+                          ? BorderSide(color: surfaces.accent, width: 2)
                           : BorderSide.none,
                     ),
                   ),

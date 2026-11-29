@@ -1,3 +1,5 @@
+// 服务器连接页：托管连接表单控制器、保存表单回填、URL 拆分与提交生命周期。
+// 普通端使用完整画布居中单卡与底部代理分组入口，TV 端委托 TvConnectionLayout 分栏呈现。
 import 'package:flutter/material.dart';
 
 import '../../app/app_scope.dart';
@@ -6,14 +8,16 @@ import '../../data/services/connection_service.dart';
 import '../../data/storage/connection_form_store.dart';
 import '../../shared/interaction/tv_key_bindings.dart';
 import '../../shared/layout/tv_content_frame.dart';
+import '../../shared/ui/luma_ui.dart';
 import 'connection_controller.dart';
-
 import 'widgets/connection_brand_header.dart';
 import 'widgets/connection_form.dart';
-import 'widgets/vmess_proxy_control.dart';
 import 'widgets/tv_connection_layout.dart';
+import 'widgets/vmess_proxy_control.dart';
 
+/// 登录并连接轻影家庭服务器的入口页面。
 class ConnectionPage extends StatefulWidget {
+  /// 创建连接页。
   const ConnectionPage({super.key});
 
   @override
@@ -123,6 +127,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final dependencies = AppScope.of(context);
     final controller = dependencies.connection;
     final proxy = dependencies.proxy;
+    final surfaces = context.lumaSurfaces;
     return ListenableBuilder(
       listenable: Listenable.merge([
         controller,
@@ -147,18 +152,19 @@ class _ConnectionPageState extends State<ConnectionPage> {
             _connect();
           },
         );
-        final proxyAction = proxy == null
-            ? null
-            : VmessProxyAppBarAction(
-                controller: proxy,
-                enabled: dependencies.canConfigureProxy,
-                onStart: dependencies.startProxy,
-                onStop: dependencies.stopProxy,
-                onImport: dependencies.importProxyProfile,
-                onDelete: dependencies.deleteProxyProfile,
-              );
         if (isTelevision) {
+          final proxyAction = proxy == null
+              ? null
+              : VmessProxyAppBarAction(
+                  controller: proxy,
+                  enabled: dependencies.canConfigureProxy,
+                  onStart: dependencies.startProxy,
+                  onStop: dependencies.stopProxy,
+                  onImport: dependencies.importProxyProfile,
+                  onDelete: dependencies.deleteProxyProfile,
+                );
           return Scaffold(
+            backgroundColor: surfaces.canvas,
             body: SafeArea(
               child: TvKeyBindings(
                 child: TvContentFrame(
@@ -169,7 +175,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         connectionForm,
-                        if (restoring) const Text('正在恢复已保存的服务器连接…'),
+                        if (restoring) ...[
+                          const SizedBox(height: LumaSpacing.sm),
+                          const LumaBanner(
+                            tone: LumaBannerTone.progress,
+                            title: '正在恢复已保存的服务器连接…',
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -178,49 +190,63 @@ class _ConnectionPageState extends State<ConnectionPage> {
             ),
           );
         }
-        final form = SingleChildScrollView(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: LumaLayout.formMaxWidth,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const ConnectionBrandHeader(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      LumaSpacing.lg,
-                      LumaSpacing.xl,
-                      LumaSpacing.lg,
-                      LumaSpacing.lg,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        connectionForm,
-                        if (restoring) ...[
-                          const SizedBox(height: LumaSpacing.sm),
-                          const Text('正在恢复已保存的服务器连接…'),
-                        ],
-                        const SizedBox(height: LumaSpacing.lg),
-                      ],
+        return Scaffold(
+          backgroundColor: surfaces.canvas,
+          body: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final minHeight = (constraints.maxHeight - LumaSpacing.md * 2)
+                    .clamp(0.0, double.infinity);
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: LumaLayout.pagePaddingH,
+                    vertical: LumaSpacing.md,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minHeight),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: LumaLayout.formMaxWidth,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const ConnectionBrandHeader(),
+                            const SizedBox(height: LumaSpacing.lg),
+                            connectionForm,
+                            if (restoring) ...[
+                              const SizedBox(height: LumaSpacing.sm),
+                              const LumaBanner(
+                                tone: LumaBannerTone.progress,
+                                title: '正在恢复已保存的服务器连接…',
+                              ),
+                            ],
+                            if (proxy != null) ...[
+                              const SizedBox(height: LumaSpacing.sm),
+                              LumaGroup(
+                                children: [
+                                  VmessProxyTile(
+                                    controller: proxy,
+                                    enabled: dependencies.canConfigureProxy,
+                                    onStart: dependencies.startProxy,
+                                    onStop: dependencies.stopProxy,
+                                    onImport: dependencies.importProxyProfile,
+                                    onDelete: dependencies.deleteProxyProfile,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
-        );
-        final body = SafeArea(child: form);
-        return Scaffold(
-          appBar: proxyAction == null
-              ? null
-              : AppBar(
-                  automaticallyImplyLeading: false,
-                  actions: [proxyAction],
-                ),
-          body: body,
         );
       },
     );

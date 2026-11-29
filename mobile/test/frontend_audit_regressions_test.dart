@@ -35,6 +35,7 @@ import 'package:luma/features/library/library_controller.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/features/player/player_session_controller.dart';
 import 'package:luma/shared/media/image_gallery_controller.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   group('presentUserError 异常文案收敛', () {
@@ -150,7 +151,7 @@ void main() {
       expect(find.text('保留电影'), findsOneWidget);
       expect(find.text('刷新失败'), findsOneWidget);
       expect(find.text('仍可浏览已加载的作品。'), findsOneWidget);
-      expect(find.byTooltip('重新刷新'), findsOneWidget);
+      expect(find.text('重新刷新'), findsOneWidget);
     });
   });
 
@@ -250,7 +251,7 @@ void main() {
 
       await tester.tap(find.byTooltip('删除图片'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '永久删除'));
+      await tester.tap(find.text('永久删除'));
       await tester.pumpAndSettle();
 
       expect(find.text('打开图片详情'), findsOneWidget);
@@ -504,9 +505,15 @@ void main() {
 
         expect(tester.takeException(), isNull);
         final hostRect = tester.getRect(
-          find.widgetWithText(TextField, 'IP 地址'),
+          find.byWidgetPredicate(
+            (widget) => widget is LumaTextField && widget.label == '服务器地址',
+          ),
         );
-        final portRect = tester.getRect(find.widgetWithText(TextField, '端口'));
+        final portRect = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) => widget is LumaTextField && widget.label == '端口',
+          ),
+        );
         expect(portRect.top, greaterThanOrEqualTo(hostRect.bottom));
       });
     }

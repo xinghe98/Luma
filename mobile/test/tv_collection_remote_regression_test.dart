@@ -17,17 +17,18 @@ import 'package:luma/data/mock/mock_media_repository.dart';
 import 'package:luma/data/models/api_catalog.dart';
 import 'package:luma/data/models/server_profile.dart';
 import 'package:luma/data/repositories/catalog_repository.dart';
-import 'package:luma/features/catalog/catalog_collection_page.dart';
+import 'package:luma/features/catalog/catalog_page.dart';
 import 'package:luma/features/catalog/widgets/catalog_card.dart';
 import 'package:luma/features/library/library_page.dart';
 import 'package:luma/shared/layout/section_header.dart';
 import 'package:luma/shared/media/media_card.dart';
 import 'package:luma/shared/states/error_state.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 const _categories = [
-  (title: '电影', path: '/videos/movies', personal: false),
-  (title: '电视剧', path: '/videos/series', personal: false),
-  (title: '个人视频', path: '/videos/personal', personal: true),
+  (title: '电影', path: '/videos/movies', segment: 'movies', personal: false),
+  (title: '电视剧', path: '/videos/series', segment: 'series', personal: false),
+  (title: '个人视频', path: '/videos/personal', segment: 'personal', personal: true),
 ];
 
 void main() {
@@ -66,9 +67,7 @@ void main() {
     );
     expect(find.byType(CatalogCard), findsWidgets);
     expect(find.text('刷新失败'), findsOneWidget);
-    final retry = find.byWidgetPredicate(
-      (widget) => widget is IconButton && widget.tooltip == '重新刷新',
-    );
+    final retry = find.widgetWithText(LumaButton, '重新刷新');
     expect(retry, findsOneWidget);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     for (var step = 0; step < 24 && !_focusWithin(retry); step++) {
@@ -101,13 +100,15 @@ void main() {
             tv: device.tv,
             platform: device.platform,
           );
-          final header = find.byWidgetPredicate(
-            (widget) =>
-                widget is SectionHeader && widget.title == category.title,
-          );
           final overview = find.byKey(
             const PageStorageKey('catalog-overview-scroll'),
           );
+          final header = device.tv
+              ? find.byWidgetPredicate(
+                  (widget) =>
+                      widget is SectionHeader && widget.title == category.title,
+                )
+              : find.byKey(ValueKey('catalog-shelf-${category.segment}'));
           await tester.scrollUntilVisible(
             header,
             300,
@@ -118,17 +119,25 @@ void main() {
           await tester.pumpAndSettle();
           final openAll = find.descendant(
             of: header,
-            matching: find.text('查看全部'),
+            matching: find.text(device.tv ? '查看全部' : '全部'),
           );
           await tester.ensureVisible(openAll);
           await tester.pumpAndSettle();
           await tester.tap(openAll);
           await tester.pumpAndSettle();
-          expect(_location(harness.router), category.path);
+          expect(_location(harness.router), device.tv ? category.path : '/videos');
 
-          final page = find.byType(
-            category.personal ? LibraryPage : CatalogCollectionPage,
-          );
+          final page = device.tv
+              ? find.byType(
+                  category.personal ? LibraryPage : CatalogCollectionPage,
+                )
+              : find.byType(CatalogPage);
+          if (!device.tv) {
+            expect(
+              find.byKey(PageStorageKey('catalog-segment-${category.segment}')),
+              findsOneWidget,
+            );
+          }
           final cards = find.descendant(
             of: page,
             matching: find.byType(category.personal ? MediaCard : CatalogCard),
@@ -176,7 +185,7 @@ void main() {
             );
           } else if (device.platform == TargetPlatform.windows) {
             // Windows 保留标准键盘遍历；Tab 可到列表，Enter 仍打开真实详情。
-            for (var tab = 0; tab < 12 && _focusedCardId() == null; tab++) {
+            for (var tab = 0; tab < 24 && _focusedCardId() == null; tab++) {
               await _press(tester, LogicalKeyboardKey.tab);
             }
             final selected = _focusedCardId();
@@ -199,11 +208,15 @@ void main() {
             );
             await tester.tap(
               category.personal
-                  ? find.byType(BackButton)
+                  ? find.byIcon(Icons.arrow_back_rounded)
                   : find.byTooltip('返回'),
             );
             await tester.pumpAndSettle();
-            expect(_location(harness.router), category.path);
+            expect(_location(harness.router), '/videos');
+            expect(
+              find.byKey(PageStorageKey('catalog-segment-${category.segment}')),
+              findsOneWidget,
+            );
           }
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

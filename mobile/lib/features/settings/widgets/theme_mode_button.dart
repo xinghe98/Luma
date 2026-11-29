@@ -1,18 +1,22 @@
-// 设置页右上角的主题切换按钮：图标反映当前模式，点开菜单在三种模式间选择。
-// 不持有状态，选中值与变更回调由 SettingsController 提供；持久化在控制器内完成。
+// 主题模式选择控件：图标随当前模式变化，点开 LumaMenuButton 在三种主题间切换。
+// 不持有业务状态，选中值与变更回调由外部控制器提供；兼容独立挂载场景。
 import 'package:flutter/material.dart';
 
-/// 主题模式菜单按钮；图标随 [value] 变化，菜单项带勾选态。
+import '../../../shared/ui/luma_ui.dart';
+
+/// 主题模式菜单按钮；图标随 [value] 变化，通过 [LumaMenuButton] 展示三态勾选菜单。
 class ThemeModeButton extends StatelessWidget {
+  /// 创建主题模式切换按钮。
   const ThemeModeButton({
     super.key,
     required this.value,
     required this.onChanged,
   });
 
+  /// 当前生效的主题模式。
   final ThemeMode value;
 
-  /// 用户选中某个模式时调用，即使与当前值相同也不会重复写入（由控制器去重）。
+  /// 用户选中某个模式时触发，持久化与去重由上层控制器处理。
   final ValueChanged<ThemeMode> onChanged;
 
   static const _options = [
@@ -24,22 +28,24 @@ class ThemeModeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = _options.firstWhere((option) => option.$1 == value);
-    return MenuAnchor(
-      menuChildren: [
+    return LumaMenuButton<ThemeMode>(
+      tooltip: '主题：${current.$2}',
+      sheetTitle: '外观主题',
+      onSelected: onChanged,
+      items: [
         for (final (mode, label, icon) in _options)
-          MenuItemButton(
-            leadingIcon: Icon(icon),
-            trailingIcon: mode == value
-                ? const Icon(Icons.check_rounded)
-                : null,
-            onPressed: () => onChanged(mode),
-            child: Text(label),
+          LumaMenuItem<ThemeMode>(
+            value: mode,
+            label: label,
+            icon: icon,
+            selected: mode == value,
           ),
       ],
-      builder: (context, menu, _) => IconButton(
+      builder: (context, openMenu) => LumaIconButton(
+        icon: current.$3,
         tooltip: '主题：${current.$2}',
-        icon: Icon(current.$3),
-        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        variant: LumaIconButtonVariant.surface,
+        onPressed: openMenu,
       ),
     );
   }

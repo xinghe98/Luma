@@ -1,7 +1,12 @@
+// 跨品类搜索页：负责搜索控制器生命周期、跨页标签请求消费、无限滚动补页与 TV 提交焦点交接。
+// 普通端采用无顶栏 LumaPage 骨架、居中胶囊搜索栏与目录+媒体并行分组结果；
+// TV 端保持 TvTextFieldGate、TvFocusCollection 与单组媒体结果网格不变。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../app/app_navigation.dart';
 import '../../app/app_scope.dart';
 import '../../app/controllers/media_controller.dart';
 import '../../core/extensions.dart';
@@ -9,20 +14,28 @@ import '../../core/theme.dart';
 import '../../shared/interaction/tv_focus_collection.dart';
 import '../../shared/media/media_actions.dart';
 import '../../shared/media/tv_media_grid.dart';
-import '../../shared/layout/scroll_to_top_app_bar_title.dart';
-import '../shell/widgets/tv_field_gate.dart';
+import '../../shared/ui/luma_ui.dart';
+import '../catalog/widgets/catalog_card.dart';
 import '../shell/search_return_scope.dart';
-import 'search_request.dart';
+import '../shell/widgets/tv_field_gate.dart';
 import 'search_controller.dart' as feature;
+import 'search_request.dart';
 import 'widgets/recent_searches.dart';
 import 'widgets/search_filters.dart';
 import 'widgets/search_input.dart';
 import 'widgets/search_results.dart';
 
+/// 轻影全站搜索页，支持同时检索影视作品、视频与照片以及按标签过滤。
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.onOpenMedia});
+  /// 创建搜索页；[onOpenCatalog] 可选，未提供时在具备路由上下文时默认打开作品详情。
+  const SearchPage({
+    super.key,
+    required this.onOpenMedia,
+    this.onOpenCatalog,
+  });
 
   final MediaOpenCallback onOpenMedia;
+  final CatalogOpenCallback? onOpenCatalog;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -30,6 +43,8 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage>
     with AutomaticKeepAliveClientMixin<SearchPage> {
+  static const double _searchBarMaxWidth = 720.0;
+
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _resultsKey = GlobalKey();
@@ -90,7 +105,12 @@ class _SearchPageState extends State<SearchPage>
       _submissionGeneration++;
     }
     if (_controller == null) {
-      final controller = feature.SearchController(AppScope.of(context).media);
+      final dependencies = AppScope.of(context);
+      final isTelevision = dependencies.deviceProfile.isTelevision;
+      final controller = feature.SearchController(
+        dependencies.media,
+        catalog: isTelevision ? null : dependencies.catalog,
+      );
       _controller = controller;
       controller.addListener(_onControllerChanged);
       controller.addListener(_invalidateTvIds);
@@ -195,7 +215,7 @@ class _SearchPageState extends State<SearchPage>
       _controller!.tagId == criteria.$3 &&
       ModalRoute.of(context)?.isCurrent != false;
 
-  /// TV 首屏未填满时在帧末补一次加载检查；守卫与滚动加载一致，
+  /// 首屏未填满时在帧末补一次加载检查；守卫与滚动加载一致，
   /// 不重复请求，也不自动重试已出错的分页。
   void _scheduleLoadMoreCheck() {
     if (_loadMoreCheckScheduled) return;
@@ -234,173 +254,294 @@ class _SearchPageState extends State<SearchPage>
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final results = SearchResults(
-          items: controller.results,
-          hasCriteria: controller.hasCriteria,
-          searchState: controller.loadState,
-          onOpenMedia: widget.onOpenMedia,
-          onFavorite: (item) => context.toggleFavoriteWithFeedback(media, item),
-          onClear: _clearAll,
-          onSearchRetry: controller.retry,
-          hasMore: controller.hasMore,
-          isLoadingMore: controller.isLoadingMore,
-          hasLoadMoreError: controller.hasLoadMoreError,
-          onLoadMoreRetry: controller.loadMore,
-          television: isTelevision,
-          reveal: isTelevision ? _tvRevealSafe : null,
-          firstResultFocusNode: isTelevision ? _firstResultFocus : null,
+        if (isTelevision) {
+          return _buildTelevisionPage(context, media, controller);
+        }
+        return _buildStandardPage(context, media, controller, returnScope);
+      },
+    );
+  }
+
+  Widget _buildStandardPage(
+    BuildContext context,
+    MediaController media,
+    feature.SearchController controller,
+    SearchReturnScope? returnScope,
+  ) {
+    final results = SearchResults(
+      items: controller.results,
+      hasCriteria: controller.hasCriteria,
+      searchState: controller.loadState,
+      scope: controller.scope,
+      catalogItems: controller.catalogResults,
+      catalogState: controller.catalogLoadState,
+      showsCatalogSection: controller.showsCatalogSection,
+      showsMediaSection: controller.showsMediaSection,
+      isTagSuppressingCatalog: controller.isTagSuppressingCatalog,
+      onOpenMedia: widget.onOpenMedia,
+      onOpenCatalog: (item, {heroTag}) {
+        final callback = widget.onOpenCatalog;
+        if (callback != null) {
+          callback(item, heroTag: heroTag);
+          return;
+        }
+        if (GoRouter.maybeOf(context) != null) {
+          context.openCatalogDetails(item, heroTag: heroTag);
+        }
+      },
+      onFavorite: (item) => context.toggleFavoriteWithFeedback(media, item),
+      onClear: _clearAll,
+      onSearchRetry: controller.retryMedia,
+      onCatalogRetry: controller.retryCatalog,
+      hasMore: controller.hasMore,
+      isLoadingMore: controller.isLoadingMore,
+      hasLoadMoreError: controller.hasLoadMoreError,
+      onLoadMoreRetry: controller.loadMore,
+    );
+
+    return LumaPage.slivers(
+      scrollKey: const PageStorageKey('search-scroll'),
+      controller: _scroll,
+      cacheExtent: LumaLayout.scrollCacheExtent,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: LumaSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildStandardSearchHeader(controller, returnScope),
+                SearchFilters(
+                  type: controller.type,
+                  scope: controller.scope,
+                  tagId: controller.tagId,
+                  tags: controller.tags,
+                  isTagSuppressingCatalog: controller.isTagSuppressingCatalog,
+                  onType: controller.setType,
+                  onScope: controller.setScope,
+                  onTag: controller.toggleTag,
+                ),
+                if (controller.showRecentSearches)
+                  RecentSearches(
+                    terms: controller.recent,
+                    onSelect: _selectRecent,
+                    onClear: controller.clearRecent,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        SliverMainAxisGroup(key: _resultsKey, slivers: results.buildSlivers()),
+      ],
+    );
+  }
+
+  /// 普通端顶部搜索行：宽屏将 52dp 胶囊输入居中限宽 720dp，手机铺满可用宽度并保留返回按钮。
+  Widget _buildStandardSearchHeader(
+    feature.SearchController controller,
+    SearchReturnScope? returnScope,
+  ) {
+    final input = SearchInput(
+      textController: _text,
+      focusNode: _searchFocus,
+      autofocus: true,
+      clearTooltip: '清除搜索',
+      onChanged: controller.setQuery,
+      onSubmitted: _onSubmitted,
+      onClear: _clearQuery,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide =
+            constraints.maxWidth >=
+            LumaLayout.navigationRailBreakpoint -
+                LumaLayout.pagePaddingWideH * 2;
+        if (returnScope == null) {
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _searchBarMaxWidth),
+              child: input,
+            ),
+          );
+        }
+        final backButton = LumaIconButton(
+          icon: Icons.arrow_back_rounded,
+          variant: LumaIconButtonVariant.surface,
+          tooltip: '返回',
+          onPressed: returnScope.close,
         );
-        final scrollBody = CustomScrollView(
-          key: const PageStorageKey('search-scroll'),
-          controller: _scroll,
-          cacheExtent: LumaLayout.scrollCacheExtent,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                LumaLayout.pagePaddingH,
-                LumaSpacing.xs,
-                LumaLayout.pagePaddingH,
-                0,
+        if (!wide) {
+          return Row(
+            children: [
+              backButton,
+              const SizedBox(width: LumaSpacing.xs),
+              Expanded(child: input),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            backButton,
+            const SizedBox(width: LumaSpacing.sm),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: _searchBarMaxWidth,
+                  ),
+                  child: input,
+                ),
               ),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate.fixed([
-                  if (isTelevision) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16, bottom: 24),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '搜索',
-                              style: Theme.of(context).textTheme.headlineLarge,
-                            ),
-                          ),
-                          RecentSearches(
-                            terms: controller.recent,
-                            onSelect: _selectRecent,
-                            onClear: controller.clearRecent,
-                            television: true,
-                          ),
-                        ],
+            ),
+            // 右侧对称占位，使宽屏下搜索胶囊与内容画布保持视觉居中。
+            const SizedBox(width: LumaLayout.minTapTarget + LumaSpacing.sm),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTelevisionPage(
+    BuildContext context,
+    MediaController media,
+    feature.SearchController controller,
+  ) {
+    final results = SearchResults(
+      items: controller.results,
+      hasCriteria: controller.hasCriteria,
+      searchState: controller.loadState,
+      onOpenMedia: widget.onOpenMedia,
+      onFavorite: (item) => context.toggleFavoriteWithFeedback(media, item),
+      onClear: _clearAll,
+      onSearchRetry: controller.retry,
+      hasMore: controller.hasMore,
+      isLoadingMore: controller.isLoadingMore,
+      hasLoadMoreError: controller.hasLoadMoreError,
+      onLoadMoreRetry: controller.loadMore,
+      television: true,
+      reveal: _tvRevealSafe,
+      firstResultFocusNode: _firstResultFocus,
+    );
+    final scrollBody = CustomScrollView(
+      key: const PageStorageKey('search-scroll'),
+      controller: _scroll,
+      cacheExtent: LumaLayout.scrollCacheExtent,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            LumaLayout.pagePaddingH,
+            LumaSpacing.xs,
+            LumaLayout.pagePaddingH,
+            0,
+          ),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate.fixed([
+              Padding(
+                padding: const EdgeInsets.only(top: 16, bottom: 24),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '搜索',
+                        style: Theme.of(context).textTheme.headlineLarge,
                       ),
                     ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TvTextFieldGate(
-                            fieldFocusNode: _searchFocus,
-                            builder: (context, gateFocused) => SearchInput(
-                              textController: _text,
-                              focusNode: _searchFocus,
-                              autofocus: false,
-                              television: gateFocused,
-                              remoteLayout: true,
-                              onChanged: controller.setQuery,
-                              onSubmitted: _onSubmitted,
-                              onClear: _clearQuery,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        FilledButton.icon(
-                          key: const ValueKey('tv-submit-search'),
-                          onPressed: () => _onSubmitted(_text.text),
-                          icon: const Icon(Icons.search_rounded),
-                          label: const Text('搜索'),
-                        ),
-                        if (controller.hasCriteria) ...[
-                          const SizedBox(width: 12),
-                          TextButton(
-                            onPressed: _clearAll,
-                            child: const Text('清除'),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                  ] else
-                    SearchInput(
-                      textController: _text,
-                      focusNode: _searchFocus,
-                      autofocus: true,
-                      onChanged: controller.setQuery,
-                      onSubmitted: controller.remember,
-                      onClear: _clearQuery,
-                    ),
-                  if (!isTelevision && !controller.hasCriteria)
                     RecentSearches(
                       terms: controller.recent,
                       onSelect: _selectRecent,
                       onClear: controller.clearRecent,
+                      television: true,
                     ),
-                  SearchFilters(
-                    type: controller.type,
-                    tagId: controller.tagId,
-                    tags: controller.tags,
-                    onType: controller.setType,
-                    onTag: controller.toggleTag,
-                    television: isTelevision,
-                  ),
-                  if (isTelevision) const SizedBox(height: 24),
-                ]),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                LumaLayout.pagePaddingH,
-                0,
-                LumaLayout.pagePaddingH,
-                LumaSpacing.xl,
-              ),
-              sliver: SliverMainAxisGroup(
-                key: _resultsKey,
-                slivers: results.buildSlivers(),
-              ),
-            ),
-          ],
-        );
-        final content = isTelevision
-            // TV 外层集合承担结果网格的方向移动与离屏滚动交接。
-            ? LayoutBuilder(
-                builder: (context, constraints) => TvFocusCollection(
-                  itemIds: _tvIds,
-                  axis: Axis.vertical,
-                  columns: const TvMediaGridGeometry().columnsFor(
-                    constraints.maxWidth - 2 * LumaLayout.pagePaddingH,
-                  ),
-                  revealIndex: _tvRevealSafe.revealIndex,
-                  child: scrollBody,
+                  ],
                 ),
-              )
-            : scrollBody;
-        return Scaffold(
-          appBar: isTelevision
-              ? null
-              : AppBar(
-                  leading: returnScope == null
-                      ? null
-                      : IconButton(
-                          tooltip: '返回',
-                          onPressed: returnScope.close,
-                          icon: const Icon(Icons.arrow_back_rounded),
-                        ),
-                  title: ScrollToTopAppBarTitle(
-                    title: '搜索',
-                    controller: _scroll,
-                  ),
-                ),
-          body: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: isTelevision
-                    ? LumaTvLayout.contentMaxWidth
-                    : LumaLayout.contentMaxWidth,
               ),
-              child: content,
+              Row(
+                children: [
+                  Expanded(
+                    child: TvTextFieldGate(
+                      fieldFocusNode: _searchFocus,
+                      builder: (context, gateFocused) => SearchInput(
+                        textController: _text,
+                        focusNode: _searchFocus,
+                        autofocus: false,
+                        television: gateFocused,
+                        remoteLayout: true,
+                        onChanged: controller.setQuery,
+                        onSubmitted: _onSubmitted,
+                        onClear: _clearQuery,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  LumaButton(
+                    key: const ValueKey('tv-submit-search'),
+                    label: '搜索',
+                    icon: Icons.search_rounded,
+                    size: LumaButtonSize.large,
+                    focusBorderWidth: LumaTvLayout.focusStroke,
+                    onPressed: () => _onSubmitted(_text.text),
+                  ),
+                  if (controller.hasCriteria) ...[
+                    const SizedBox(width: 12),
+                    LumaButton(
+                      label: '清除',
+                      variant: LumaButtonVariant.ghost,
+                      size: LumaButtonSize.large,
+                      focusBorderWidth: LumaTvLayout.focusStroke,
+                      onPressed: _clearAll,
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 20),
+              SearchFilters(
+                type: controller.type,
+                tagId: controller.tagId,
+                tags: controller.tags,
+                onType: controller.setType,
+                onTag: controller.toggleTag,
+                television: true,
+              ),
+              const SizedBox(height: 24),
+            ]),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            LumaLayout.pagePaddingH,
+            0,
+            LumaLayout.pagePaddingH,
+            LumaSpacing.xl,
+          ),
+          sliver: SliverMainAxisGroup(
+            key: _resultsKey,
+            slivers: results.buildSlivers(),
+          ),
+        ),
+      ],
+    );
+
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: LumaTvLayout.contentMaxWidth,
+          ),
+          // TV 外层集合承担结果网格的方向移动与离屏滚动交接。
+          child: LayoutBuilder(
+            builder: (context, constraints) => TvFocusCollection(
+              itemIds: _tvIds,
+              axis: Axis.vertical,
+              columns: const TvMediaGridGeometry().columnsFor(
+                constraints.maxWidth - 2 * LumaLayout.pagePaddingH,
+              ),
+              revealIndex: _tvRevealSafe.revealIndex,
+              child: scrollBody,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 

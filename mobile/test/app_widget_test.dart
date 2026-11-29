@@ -29,6 +29,7 @@ import 'package:luma/features/settings/settings_page.dart';
 import 'package:luma/main.dart';
 import 'package:luma/shared/branding/brand_mark.dart';
 import 'package:luma/shared/media/masonry_media_tile.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   AppDependencies createDependencies() => AppDependencies(
@@ -242,7 +243,9 @@ void main() {
 
     expect(find.text('正在恢复已保存的服务器连接…'), findsOneWidget);
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<LumaButton>(find.widgetWithText(LumaButton, '立即连接'))
+          .onPressed,
       isNull,
     );
 
@@ -251,7 +254,9 @@ void main() {
 
     expect(find.text('正在恢复已保存的服务器连接…'), findsNothing);
     expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      tester
+          .widget<LumaButton>(find.widgetWithText(LumaButton, '立即连接'))
+          .onPressed,
       isNotNull,
     );
   });
@@ -323,7 +328,7 @@ void main() {
       LumaLayout.scrollCacheExtent,
     );
     expect(
-      find.descendant(of: find.byType(AppBar), matching: find.text('图片库')),
+      find.descendant(of: find.byType(LumaTopBar), matching: find.text('照片')),
       findsOneWidget,
     );
     final imageTiles = tester.widgetList<MasonryMediaTile>(
@@ -342,14 +347,14 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(
-      find.descendant(of: find.byType(AppBar), matching: find.text('影视库')),
+      find.descendant(of: find.byType(LumaTopBar), matching: find.text('影视')),
       findsOneWidget,
     );
     expect(find.byType(TabBar), findsNothing);
 
     await tester.tap(
       find.descendant(
-        of: find.byType(AppBar),
+        of: find.byType(LumaTopBar),
         matching: find.byIcon(Icons.search_rounded),
       ),
     );
@@ -358,6 +363,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('bottom-nav-settings')));
     await tester.pump();
+    await tester.pump(LumaMotion.navigation);
+    await tester.tap(find.text('关于此服务器'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('windows amd64'), findsOneWidget);
     expect(find.textContaining('Database: ok'), findsOneWidget);
   });
@@ -393,12 +401,7 @@ void main() {
     expect(find.byType(BrandMark), findsOneWidget);
     expect(find.textContaining('欢迎回来'), findsNothing);
     final search = find.byTooltip('搜索');
-    expect(
-      tester
-          .getSize(find.ancestor(of: search, matching: find.byType(IconButton)))
-          .height,
-      greaterThanOrEqualTo(48),
-    );
+    expect(tester.getSize(search).height, greaterThanOrEqualTo(48));
     expect(tester.takeException(), isNull);
     await tester.tap(search);
     await tester.pump();
@@ -637,7 +640,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('断开服务器'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '断开'));
+    await tester.tap(find.text('断开'));
     await tester.pumpAndSettle();
 
     expect(find.byType(ConnectionPage), findsOneWidget);
@@ -731,10 +734,7 @@ void main() {
         tester
             .getSize(
               find
-                  .ancestor(
-                    of: button,
-                    matching: find.bySubtype<ButtonStyleButton>(),
-                  )
+                  .ancestor(of: button, matching: find.byType(LumaButton))
                   .first,
             )
             .height,
@@ -831,7 +831,7 @@ void main() {
     await loading;
     await tester.pumpAndSettle();
 
-    final chip = find.widgetWithText(ActionChip, '旅行');
+    final chip = find.widgetWithText(LumaPill, '旅行');
     await tester.ensureVisible(chip);
     await tester.pumpAndSettle();
     await tester.tap(chip);
@@ -841,12 +841,77 @@ void main() {
       router.routerDelegate.currentConfiguration.uri.path,
       AppDestination.search.path,
     );
-    final filter = tester.widget<FilterChip>(
-      find.widgetWithText(FilterChip, '旅行'),
+    final filter = tester.widget<LumaPill>(
+      find.widgetWithText(LumaPill, '旅行'),
     );
     expect(filter.selected, isTrue);
     expect(dependencies.searchRequest.value, isNull);
   });
+
+  for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+    testWidgets(
+      '确认弹层推入根路由并覆盖导航，点击导航不会在弹层打开时切走分支 (${size.width.round()}px)',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final dependencies = createDependencies();
+        dependencies.session.connect(
+          const ServerProfile(
+            name: '客厅影库',
+            address: 'http://server.local:8080',
+            token: 'token',
+            hostName: 'server.local',
+          ),
+        );
+        final router = createAppRouter(dependencies)
+          ..go(AppDestination.settings.path);
+        addTearDown(router.dispose);
+        addTearDown(dependencies.dispose);
+
+        await tester.pumpWidget(
+          AppScope(
+            dependencies: dependencies,
+            child: MaterialApp.router(
+              theme: LumaTheme.light(),
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(find.text('断开服务器'), 240);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('断开服务器'));
+        await tester.pumpAndSettle();
+
+        final sheetKey = size.width < LumaLayout.actionWidthBreakpoint
+            ? const ValueKey('luma-sheet-bottom')
+            : const ValueKey('luma-sheet-dialog');
+        expect(find.byKey(sheetKey), findsOneWidget);
+        expect(find.text('断开服务器？'), findsOneWidget);
+
+        // 遮罩覆盖整个壳层，直接点击首页导航坐标只会关闭遮罩而不会切换分支。
+        final homeNavTarget = size.width < LumaLayout.navigationRailBreakpoint
+            ? find.byKey(const ValueKey('bottom-nav-home'))
+            : find.descendant(
+                of: find.byType(AppNavigationRail),
+                matching: find.text('首页'),
+              );
+        expect(homeNavTarget, findsOneWidget);
+        await tester.tapAt(tester.getCenter(homeNavTarget));
+        await tester.pumpAndSettle();
+
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppDestination.settings.path,
+        );
+        expect(find.byKey(sheetKey), findsNothing);
+        expect(find.text('断开服务器？'), findsNothing);
+      },
+    );
+  }
 }
 
 class _WidgetAliasStore implements ServerAliasStore {

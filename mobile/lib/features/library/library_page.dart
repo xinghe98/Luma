@@ -1,6 +1,13 @@
+// 固定类型媒体库页：承载底部「照片」分支与「个人视频」独立页，负责分页控制、筛选排序、
+// 照片多选批量删除与全屏画廊会话衔接。普通端采用 LumaTopBar + 贴顶筛选栏 + 悬浮选择条，
+// TV 端保持 TvLibraryHeader、规则网格与遥控器焦点集合不变。
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/app_scope.dart';
 import '../../app/controllers/media_controller.dart';
@@ -11,32 +18,35 @@ import '../../data/models/media_item.dart';
 import '../../data/models/media_types.dart';
 import '../../shared/interaction/tv_focus_collection.dart';
 import '../../shared/interaction/tv_key_bindings.dart';
+import '../../shared/layout/preserve_covered_scroll.dart';
 import '../../shared/layout/tv_content_frame.dart';
+import '../../shared/media/image_delete_dialog.dart';
 import '../../shared/media/image_gallery_controller.dart';
-import '../../shared/media/masonry_media_sliver.dart';
+import '../../shared/media/masonry_media_tile.dart';
 import '../../shared/media/media_actions.dart';
 import '../../shared/media/responsive_media_grid.dart';
 import '../../shared/media/tv_media_grid.dart';
 import '../../shared/states/empty_state.dart';
 import '../../shared/states/error_state.dart';
 import '../../shared/states/skeleton.dart';
-import '../../shared/layout/preserve_covered_scroll.dart';
-import '../../shared/layout/scroll_to_top_app_bar_title.dart';
-import '../../shared/media/image_delete_dialog.dart';
+import '../../shared/ui/luma_ui.dart';
+import '../details/widgets/image_info_sheet.dart';
+import '../search/search_request.dart';
+import '../shell/app_destination.dart';
 import '../shell/shell_entry_gate.dart';
 import 'dialogs/library_filter_sheet.dart';
 import 'library_controller.dart';
-import 'widgets/tv_library_header.dart';
-import 'widgets/library_selection_bar.dart';
 import 'widgets/active_filter_bar.dart';
+import 'widgets/library_selection_bar.dart';
 import 'widgets/library_sort_button.dart';
+import 'widgets/tv_library_header.dart';
 
-/// 图片库打开全屏预览的入口；由页面构建好翻页会话后调用，
+/// 照片页打开全屏预览的入口；由页面构建好翻页会话后调用，
 /// 返回时预览已完全关闭，页面负责销毁会话。
 typedef ImageGalleryOpenCallback =
     Future<void> Function(ImageGalleryController gallery, {String? heroTag});
 
-/// 固定类型的媒体库页：底部导航拆分为影音库与图片库两个入口。
+/// 固定类型的媒体库页：分别承载「照片」分支与「个人视频」独立列表。
 class LibraryPage extends StatefulWidget {
   /// 构建固定类型媒体库，并在路由动画结束后按 [pageSize] 启动远程分页。
   const LibraryPage({
@@ -67,25 +77,27 @@ class LibraryPage extends StatefulWidget {
   /// 单次远程分页条数；进入页面时会等路由动画结束后再请求第一页。
   final int pageSize;
 
-  /// 嵌入影视库分页时仅渲染内容和局部工具栏，避免嵌套 Scaffold/AppBar。
+  /// 嵌入其他容器时仅渲染内容与局部筛选栏，避免嵌套页面骨架。
   final bool embedded;
 
-  /// 壳层分支已提供 TV 安全边距，根层个人视频路由则由此页提供。
+  /// 壳层分支已提供安全边距与大标题导航，根层独立路由（如个人视频）则展示返回栏。
   final bool inShell;
 
-  /// 图片库长按进详情等；影音库可不传。
+  /// TV 照片长按打开详情等回调；普通端照片长按直接进入批量选择。
   final MediaOpenCallback? onLongPressMedia;
 
-  /// 图片分支专用：传入后点击图片改为建立翻页会话并交给预览，
+  /// 照片分支专用：传入后点击照片建立翻页会话并交给预览，
   /// 其余媒体类型或未提供时仍走 [onOpenMedia]。
   final ImageGalleryOpenCallback? onOpenImageGallery;
 
-  /// 打开本地图片上传；返回 true 时保留现有网格并刷新上传后的内容。
+  /// 打开本地照片上传；返回 true 时保留现有网格并刷新上传后的内容。
   final Future<bool> Function()? onUploadImages;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
+
+enum _PhotoContextAction { info, favorite, select, delete }
 
 class _LibraryPageState extends State<LibraryPage>
     with AutomaticKeepAliveClientMixin<LibraryPage> {
@@ -101,7 +113,7 @@ class _LibraryPageState extends State<LibraryPage>
   bool _galleryPreviewActive = false;
   bool _uploadPageOpen = false;
 
-  /// 图片批量选择状态；仅图片库维护。
+  /// 照片批量选择状态；仅照片页维护。
   final Set<String> _selectedIds = {};
   bool _selectMode = false;
 
@@ -187,7 +199,7 @@ class _LibraryPageState extends State<LibraryPage>
     super.dispose();
   }
 
-  /// 筛选或刷新使部分已选图片离开当前可见列表时，同步剔除不可见勾选，避免误删隐藏项。
+  /// 筛选或刷新使部分已选照片离开当前可见列表时，同步剔除不可见勾选，避免误删隐藏项。
   void _syncSelectionWithVisible() {
     if (!_selectMode || _deleting || _selectedIds.isEmpty) return;
     final controller = _controller;
@@ -202,7 +214,19 @@ class _LibraryPageState extends State<LibraryPage>
 
   void _onScroll() => _maybeLoadMore();
 
-  /// 内容不足以产生滚动量时（如 Windows 最大化首屏），滚动监听不会触发，
+  void _scrollToTop() {
+    if (!_scroll.hasClients || _scroll.offset <= 0) return;
+    final duration = LumaMotion.forContext(context, LumaMotion.normal);
+    if (duration == Duration.zero) {
+      _scroll.jumpTo(0);
+    } else {
+      unawaited(
+        _scroll.animateTo(0, duration: duration, curve: LumaMotion.standard),
+      );
+    }
+  }
+
+  /// 内容不足以产生滚动量时（如桌面大窗首屏），滚动监听不会触发，
   /// 需在布局稳定后主动检查是否仍需追加下一页。
   void _scheduleLoadMoreCheck() {
     if (_loadMoreCheckScheduled) return;
@@ -232,7 +256,7 @@ class _LibraryPageState extends State<LibraryPage>
     }
   }
 
-  /// 图片库点击：基于当前可见顺序建立翻页会话交给预览；
+  /// 照片点击：基于当前可见顺序建立翻页会话交给预览；
   /// 打开期间暂停自动补页，会话只按预览翻页追加下一页。
   void _openGallery(MediaItem item, {String? heroTag}) {
     if (_galleryPreviewActive) return;
@@ -243,7 +267,7 @@ class _LibraryPageState extends State<LibraryPage>
       return;
     }
     final items = controller.visibleItems();
-    assert(items.any((entry) => entry.id == item.id), '点击图片必须来自当前可见列表');
+    assert(items.any((entry) => entry.id == item.id), '点击照片必须来自当前可见列表');
     if (items.isEmpty) {
       widget.onOpenMedia(item, heroTag: heroTag);
       return;
@@ -259,7 +283,7 @@ class _LibraryPageState extends State<LibraryPage>
       initialId: item.id,
       hasMore: hasMore,
       loadMore: () => _loadGalleryPage(controller, gallery),
-      // 已确认删除的图片不再借后续分页回到预览会话。
+      // 已确认删除的照片不再借后续分页回到预览会话。
       isRemoved: AppScope.of(context).media.isDeleted,
     );
     _galleryPreviewActive = true;
@@ -289,7 +313,7 @@ class _LibraryPageState extends State<LibraryPage>
         return const ImageGalleryPage(items: [], hasMore: false);
       }
       if (controller.loadState == LoadState.error) {
-        throw StateError('图片列表加载失败，请重试');
+        throw StateError('照片列表加载失败，请重试');
       }
     }
     // 等待期间来源可能已追加过新页：先并入未见条目，能前进就不再请求。
@@ -352,6 +376,8 @@ class _LibraryPageState extends State<LibraryPage>
     final media = AppScope.of(context).media;
     final controller = _controller!;
     final isVideo = widget.type == MediaType.video;
+    final defaultTitle = widget.title ?? (isVideo ? '视频' : '照片');
+
     // 只监听库控制器；收藏/进度变更由 LibraryController 选择性转发。
     return ListenableBuilder(
       listenable: controller,
@@ -361,337 +387,686 @@ class _LibraryPageState extends State<LibraryPage>
         final isTelevision = AppScope.of(context).deviceProfile.isTelevision;
         final showInitialSkeleton =
             loadState == LoadState.loading && items.isEmpty;
-        final scrollContent = Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: isTelevision
-                  ? LumaTvLayout.contentMaxWidth
-                  : LumaLayout.contentMaxWidth,
-            ),
-            child: CustomScrollView(
-              key: PageStorageKey(
-                'library-scroll-${widget.type.name}-${widget.fixedLibraryKind ?? 'all'}',
-              ),
-              controller: _scroll,
-              // 首入场只构建可视区，动效结束后再预构建约半屏内容。
-              cacheExtent: _entrySettled ? LumaLayout.scrollCacheExtent : 0,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                if (controller.isRefreshing)
-                  const SliverToBoxAdapter(
-                    child: LinearProgressIndicator(minHeight: 2),
-                  ),
-                if (controller.hasExtraFilters && !isTelevision)
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
-                      LumaLayout.pagePaddingH,
-                      LumaSpacing.xs,
-                      LumaLayout.pagePaddingH,
-                      0,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: ActiveFilterBar(controller: controller),
-                      ),
-                    ),
-                  ),
-                if (showInitialSkeleton && (isVideo || isTelevision))
-                  const SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      LumaLayout.pagePaddingH,
-                      LumaSpacing.sm,
-                      LumaLayout.pagePaddingH,
-                      LumaSpacing.xl,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: MediaGridSkeleton(items: 8),
-                    ),
-                  )
-                else if (showInitialSkeleton)
-                  const SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      LumaSpacing.sm,
-                      LumaSpacing.xs,
-                      LumaSpacing.sm,
-                      LumaSpacing.xl,
-                    ),
-                    sliver: SliverToBoxAdapter(child: PhotoMasonrySkeleton()),
-                  )
-                else if (loadState == LoadState.error && items.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: ErrorState(onRetry: controller.refresh),
-                  )
-                else if (items.isEmpty && controller.hasExtraFilters)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: EmptyState(
-                      title: isVideo ? '没有匹配的视频' : '没有匹配的图片',
-                      message: '当前筛选条件下没有内容，可清除筛选后重新查看。',
-                      icon: Icons.filter_alt_off_outlined,
-                      action: OutlinedButton(
-                        onPressed: () =>
-                            controller.clearFilters(includeType: true),
-                        child: const Text('清除筛选条件'),
-                      ),
-                    ),
-                  )
-                else if (items.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: EmptyState(
-                      title: widget.fixedLibraryKind == 'personal'
-                          ? '还没有个人视频'
-                          : isVideo
-                          ? '影音库还没有内容'
-                          : '图片库还没有内容',
-                      message: !isVideo && widget.onUploadImages != null
-                          ? '可直接上传本地图片，或前往设置扫描图片媒体源。'
-                          : '在设置中添加对应媒体源并完成扫描后，内容会显示在这里。',
-                      icon: isVideo
-                          ? Icons.video_library_outlined
-                          : Icons.photo_library_outlined,
-                      action: !isVideo && widget.onUploadImages != null
-                          ? FilledButton.icon(
-                              onPressed: _openUpload,
-                              icon: const Icon(Icons.upload_rounded),
-                              label: const Text('上传图片'),
-                            )
-                          : null,
-                    ),
-                  )
-                else ...[
-                  if (loadState == LoadState.error)
-                    SliverToBoxAdapter(
-                      child: ErrorState(
-                        compact: true,
-                        title: '媒体库刷新失败',
-                        message: '当前仍显示相同筛选条件下的上次结果。',
-                        retryLabel: '重新刷新',
-                        onRetry: controller.refresh,
-                      ),
-                    ),
-                  if (isVideo)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        LumaLayout.pagePaddingH,
-                        LumaSpacing.sm,
-                        LumaLayout.pagePaddingH,
-                        LumaSpacing.xs,
-                      ),
-                      // TV：规则网格 + 逐项焦点；触控端保持既有网格。
-                      sliver: isTelevision
-                          ? TvMediaSliverGrid(
-                              items: items,
-                              onTap: widget.onOpenMedia,
-                              reveal: _tvRevealSafe,
-                            )
-                          : ResponsiveMediaSliverGrid(
-                              items: items,
-                              heroTagPrefix: 'videos',
-                              onTap: widget.onOpenMedia,
-                              onFavorite: (item) => context
-                                  .toggleFavoriteWithFeedback(media, item),
-                            ),
-                    )
-                  else if (isTelevision)
-                    // TV 图片：规则网格 + 统一画框 contain，保证上下导航可预测；
-                    // 不使用瀑布流，视频沿用默认封面填充。
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        LumaLayout.pagePaddingH,
-                        LumaSpacing.sm,
-                        LumaLayout.pagePaddingH,
-                        LumaSpacing.xs,
-                      ),
-                      sliver: TvMediaSliverGrid(
-                        items: items,
-                        onTap: _onMediaTap,
-                        artworkFit: BoxFit.contain,
-                        reveal: _tvRevealSafe,
-                        selectionMode: _selectMode,
-                        selectedIds: _selectedIds,
-                        onLongPress: _selectMode
-                            ? null
-                            : widget.onLongPressMedia,
-                      ),
-                    )
-                  else
-                    SliverLayoutBuilder(
-                      builder: (context, constraints) => SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          LumaLayout.pageHorizontalPadding(
-                            constraints.crossAxisExtent,
-                          ),
-                          LumaSpacing.xs,
-                          LumaLayout.pageHorizontalPadding(
-                            constraints.crossAxisExtent,
-                          ),
-                          LumaSpacing.xs,
-                        ),
-                        sliver: MasonryMediaSliver(
-                          items: items,
-                          spacing: LumaSpacing.xxs,
-                          onTap: _onMediaTap,
-                          onLongPress: _selectMode
-                              ? null
-                              : widget.onLongPressMedia,
-                          onFavorite: (item) =>
-                              context.toggleFavoriteWithFeedback(media, item),
-                          selectionMode: _selectMode,
-                          selectedIds: _selectedIds,
-                        ),
-                      ),
-                    ),
-                  if (controller.hasLoadMoreError)
-                    SliverToBoxAdapter(
-                      child: ErrorState(
-                        compact: true,
-                        title: '下一页加载失败',
-                        message: '已加载的项目不会丢失，可以继续重试。',
-                        retryLabel: '重试下一页',
-                        onRetry: controller.loadMore,
-                      ),
-                    )
-                  else if (controller.isLoadingMore)
-                    const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          LumaLayout.pagePaddingH,
-                          LumaSpacing.xs,
-                          LumaLayout.pagePaddingH,
-                          LumaSpacing.xl,
-                        ),
-                        child: Center(
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    const SliverToBoxAdapter(
-                      child: SizedBox(height: LumaSpacing.xl),
-                    ),
-                ],
-              ],
-            ),
-          ),
-        );
-        // 触控分支保留下拉刷新；TV 用外层集合承担方向移动与离屏滚动交接。
-        final body = isTelevision
-            ? scrollContent
-            : RefreshIndicator(
-                onRefresh: controller.refresh,
-                child: scrollContent,
-              );
-        final scrollHost = PreserveCoveredScroll(
-          controller: _scroll,
-          child: isTelevision
-              ? LayoutBuilder(
-                  builder: (context, constraints) => TvFocusCollection(
-                    itemIds: _tvIds,
-                    axis: Axis.vertical,
-                    columns: const TvMediaGridGeometry().columnsFor(
-                      constraints.maxWidth.clamp(
-                            0,
-                            LumaTvLayout.contentMaxWidth,
-                          ) -
-                          2 * LumaLayout.pagePaddingH,
-                    ),
-                    revealIndex: _tvRevealSafe.revealIndex,
-                    child: body,
-                  ),
-                )
-              : body,
-        );
+
         if (isTelevision) {
-          final tvPage = Scaffold(
-            body: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TvLibraryHeader(
-                  title: widget.title ?? (isVideo ? '影音库' : '图片库'),
-                  isVideo: isVideo,
-                  showBack: !widget.inShell && !widget.embedded,
-                  hasExtraFilters: controller.hasExtraFilters,
-                  favoritesOnly: controller.favoritesOnly,
-                  sort: controller.sort,
-                  onSearch: widget.embedded ? null : widget.onOpenSearch,
-                  onUpload: isVideo || widget.onUploadImages == null
-                      ? null
-                      : _openUpload,
-                  onRefresh: controller.refresh,
-                  onFilters: _openFilters,
-                  onFavorites: (selected) => controller.applyFilters(
-                    LibraryFilters(favoritesOnly: selected),
+          return _buildTelevisionPage(
+            context,
+            controller: controller,
+            media: media,
+            items: items,
+            loadState: loadState,
+            isVideo: isVideo,
+            title: defaultTitle,
+            showInitialSkeleton: showInitialSkeleton,
+          );
+        }
+
+        final surfaces = context.lumaSurfaces;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final availableWidth = constraints.maxWidth;
+            final sideInset = LumaPageMetrics.sideInset(
+              availableWidth,
+              maxWidth: LumaLayout.contentMaxWidth,
+            );
+            final scrollView = _buildStandardScrollView(
+              context,
+              controller: controller,
+              media: media,
+              items: items,
+              loadState: loadState,
+              isVideo: isVideo,
+              showInitialSkeleton: showInitialSkeleton,
+              sideInset: sideInset,
+              surfaces: surfaces,
+            );
+            final scrollHost = PreserveCoveredScroll(
+              controller: _scroll,
+              child: RefreshIndicator(
+                color: surfaces.accent,
+                backgroundColor: surfaces.raised,
+                onRefresh: controller.refresh,
+                child: scrollView,
+              ),
+            );
+            final filterBar = Padding(
+              padding: EdgeInsets.fromLTRB(
+                sideInset,
+                LumaSpacing.xxs,
+                sideInset,
+                LumaSpacing.xs,
+              ),
+              child: _LibraryFilterBar(
+                controller: controller,
+                isVideo: isVideo,
+                availableWidth: availableWidth - sideInset * 2,
+              ),
+            );
+
+            if (widget.embedded) {
+              return LumaPageScope(
+                maxWidth: LumaLayout.contentMaxWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    filterBar,
+                    Expanded(child: scrollHost),
+                  ],
+                ),
+              );
+            }
+
+            final canPop = ModalRoute.of(context)?.canPop ?? false;
+            final useDetailBar = !widget.inShell && (isVideo || canPop);
+            final topActions = _standardTopBarActions(
+              context,
+              controller: controller,
+              isVideo: isVideo,
+              availableWidth: availableWidth,
+            );
+            final topBar = useDetailBar
+                ? LumaTopBar.detail(
+                    title: defaultTitle,
+                    onBack: _handleStandardBack,
+                    actions: topActions,
+                  )
+                : LumaTopBar.large(
+                    title: defaultTitle,
+                    onScrollToTop: _scrollToTop,
+                    actions: topActions,
+                  );
+
+            return _SelectionScope(
+              active: _selectMode,
+              busy: _deleting,
+              onCancel: _cancelOrStopSelection,
+              child: Scaffold(
+                backgroundColor: surfaces.canvas,
+                body: LumaPageScope(
+                  maxWidth: LumaLayout.contentMaxWidth,
+                  child: SafeArea(
+                    bottom: !_selectMode,
+                    child: Stack(
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            topBar,
+                            filterBar,
+                            Expanded(child: scrollHost),
+                          ],
+                        ),
+                        if (_selectMode)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: _selectionBar(),
+                          ),
+                      ],
+                    ),
                   ),
-                  onSort: controller.setSort,
-                  onClear: controller.clearFilters,
-                  selectionMode: _selectMode,
-                  selectedCount: _selectedIds.length,
-                  onToggleSelect: isVideo ? null : _toggleSelectionMode,
-                  onDeleteSelected: isVideo ? null : _deleteSelected,
-                  onSelectAll: isVideo ? null : _selectAllLoaded,
-                  onCancelSelection: isVideo ? null : _cancelOrStopSelection,
-                  deleting: _deleting,
-                  deleteTotal: _deleteTotal,
-                  deleteDone: _deleteDone,
-                ),
-                Expanded(child: scrollHost),
-              ],
-            ),
-          );
-          if (widget.embedded) return tvPage;
-          final framedTvPage = widget.inShell
-              ? tvPage
-              : TvKeyBindings(child: TvContentFrame(child: tvPage));
-          return _SelectionScope(
-            active: _selectMode,
-            busy: _deleting,
-            television: true,
-            onCancel: _cancelOrStopSelection,
-            child: framedTvPage,
-          );
-        }
-        if (widget.embedded) {
-          return Column(
-            children: [
-              SizedBox(
-                height: LumaLayout.minTapTarget,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: _actions(context),
                 ),
               ),
-              Expanded(child: scrollHost),
-            ],
-          );
-        }
-        return _SelectionScope(
-          active: _selectMode,
-          busy: _deleting,
-          onCancel: _cancelOrStopSelection,
-          child: Scaffold(
-            appBar: AppBar(
-              title: ScrollToTopAppBarTitle(
-                title: widget.title ?? (isVideo ? '影音库' : '图片库'),
-                controller: _scroll,
-              ),
-              actions: _actions(context),
-            ),
-            body: scrollHost,
-            bottomNavigationBar: _selectMode ? _selectionBar() : null,
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  /// 进入或退出图片批量选择；删除进行中锁定退出，只能先停止批次。
+  Widget _buildStandardScrollView(
+    BuildContext context, {
+    required LibraryController controller,
+    required MediaController media,
+    required List<MediaItem> items,
+    required LoadState loadState,
+    required bool isVideo,
+    required bool showInitialSkeleton,
+    required double sideInset,
+    required LumaSurfaces surfaces,
+  }) {
+    final horizontalPadding = EdgeInsets.symmetric(horizontal: sideInset);
+    return CustomScrollView(
+      key: PageStorageKey(
+        'library-scroll-${widget.type.name}-${widget.fixedLibraryKind ?? 'all'}',
+      ),
+      controller: _scroll,
+      // 首入场只构建可视区，动效结束后再预构建约半屏内容。
+      cacheExtent: _entrySettled ? LumaLayout.scrollCacheExtent : 0,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (controller.isRefreshing)
+          SliverToBoxAdapter(
+            child: LinearProgressIndicator(
+              minHeight: 2,
+              color: surfaces.accent,
+              backgroundColor: surfaces.sunken,
+            ),
+          ),
+        if (isVideo && controller.hasExtraFilters)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              sideInset,
+              LumaSpacing.xxs,
+              sideInset,
+              LumaSpacing.xs,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActiveFilterBar(controller: controller),
+              ),
+            ),
+          ),
+        if (showInitialSkeleton && isVideo)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              sideInset,
+              LumaSpacing.sm,
+              sideInset,
+              LumaSpacing.xl,
+            ),
+            sliver: const SliverToBoxAdapter(child: MediaGridSkeleton(items: 8)),
+          )
+        else if (showInitialSkeleton)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              sideInset,
+              LumaSpacing.xs,
+              sideInset,
+              LumaSpacing.xl,
+            ),
+            sliver: const SliverToBoxAdapter(child: PhotoMasonrySkeleton()),
+          )
+        else if (loadState == LoadState.error && items.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: ErrorState(onRetry: controller.refresh),
+          )
+        else if (items.isEmpty && controller.hasExtraFilters)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: EmptyState(
+              title: isVideo ? '没有匹配的视频' : '没有匹配的照片',
+              message: '当前筛选条件下没有内容，可清除筛选后重新查看。',
+              icon: Icons.filter_alt_off_outlined,
+              action: LumaButton(
+                label: '清除筛选条件',
+                variant: LumaButtonVariant.secondary,
+                onPressed: () => controller.clearFilters(includeType: true),
+              ),
+            ),
+          )
+        else if (items.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: EmptyState(
+              title: widget.fixedLibraryKind == 'personal'
+                  ? '还没有个人视频'
+                  : isVideo
+                  ? '视频库还没有内容'
+                  : '照片库还没有内容',
+              message: !isVideo && widget.onUploadImages != null
+                  ? '可直接上传本地照片，或前往设置扫描照片媒体源。'
+                  : '在设置中添加对应媒体源并完成扫描后，内容会显示在这里。',
+              icon: isVideo
+                  ? Icons.video_library_outlined
+                  : Icons.photo_library_outlined,
+              action: !isVideo && widget.onUploadImages != null
+                  ? LumaButton(
+                      label: '上传图片',
+                      icon: Icons.upload_rounded,
+                      onPressed: _openUpload,
+                    )
+                  : null,
+            ),
+          )
+        else ...[
+          if (loadState == LoadState.error)
+            SliverPadding(
+              padding: horizontalPadding,
+              sliver: SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: LumaSpacing.sm),
+                  child: LumaBanner(
+                    tone: LumaBannerTone.error,
+                    title: '媒体库刷新失败',
+                    message: '当前仍显示相同筛选条件下的上次结果。',
+                    actionLabel: '重新刷新',
+                    onAction: controller.refresh,
+                  ),
+                ),
+              ),
+            ),
+          if (isVideo)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                sideInset,
+                LumaSpacing.xs,
+                sideInset,
+                LumaSpacing.xs,
+              ),
+              sliver: ResponsiveMediaSliverGrid(
+                items: items,
+                heroTagPrefix: 'videos',
+                onTap: widget.onOpenMedia,
+                onFavorite: (item) =>
+                    context.toggleFavoriteWithFeedback(media, item),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                sideInset,
+                LumaSpacing.xs,
+                sideInset,
+                LumaSpacing.xs,
+              ),
+              sliver: SliverMasonryGrid(
+                gridDelegate: const _LibraryMasonryGridDelegate(),
+                mainAxisSpacing: LumaSpacing.xxs,
+                crossAxisSpacing: LumaSpacing.xxs,
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final item = items[index];
+                    final heroTag = 'photos-${item.id}';
+                    return MasonryMediaTile(
+                      key: ValueKey(item.id),
+                      item: item,
+                      heroTag: heroTag,
+                      onTap: () => _onMediaTap(item, heroTag: heroTag),
+                      onLongPress: _deleting
+                          ? null
+                          : () => _onPhotoLongPress(item),
+                      onToggleSelect: _deleting
+                          ? null
+                          : () => _enterOrToggleSelectItem(item),
+                      onSecondaryTapDown: _deleting
+                          ? null
+                          : (_) => unawaited(_showPhotoContextActions(item)),
+                      onFavorite: (item.type == MediaType.image)
+                          ? () =>
+                                context.toggleFavoriteWithFeedback(media, item)
+                          : null,
+                      selectionMode: _selectMode,
+                      selected: _selectedIds.contains(item.id),
+                    );
+                  },
+                  childCount: items.length,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: true,
+                ),
+              ),
+            ),
+          if (controller.hasLoadMoreError)
+            SliverPadding(
+              padding: horizontalPadding,
+              sliver: SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: LumaSpacing.xs),
+                  child: LumaBanner(
+                    tone: LumaBannerTone.error,
+                    title: '下一页加载失败',
+                    message: '已加载的项目不会丢失，可以继续重试。',
+                    actionLabel: '重试下一页',
+                    onAction: controller.loadMore,
+                  ),
+                ),
+              ),
+            )
+          else if (controller.isLoadingMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: LumaSpacing.md),
+                child: Center(
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: surfaces.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: _selectMode ? 120 : LumaLayout.pagePaddingBottom,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// TV 端保留既有的规则网格、焦点集合与十英尺页头，仅同步清晰中文文案。
+  Widget _buildTelevisionPage(
+    BuildContext context, {
+    required LibraryController controller,
+    required MediaController media,
+    required List<MediaItem> items,
+    required LoadState loadState,
+    required bool isVideo,
+    required String title,
+    required bool showInitialSkeleton,
+  }) {
+    final scrollContent = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: LumaTvLayout.contentMaxWidth,
+        ),
+        child: CustomScrollView(
+          key: PageStorageKey(
+            'library-scroll-${widget.type.name}-${widget.fixedLibraryKind ?? 'all'}',
+          ),
+          controller: _scroll,
+          cacheExtent: _entrySettled ? LumaLayout.scrollCacheExtent : 0,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (controller.isRefreshing)
+              const SliverToBoxAdapter(
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            if (showInitialSkeleton)
+              const SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  LumaLayout.pagePaddingH,
+                  LumaSpacing.sm,
+                  LumaLayout.pagePaddingH,
+                  LumaSpacing.xl,
+                ),
+                sliver: SliverToBoxAdapter(child: MediaGridSkeleton(items: 8)),
+              )
+            else if (loadState == LoadState.error && items.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: ErrorState(onRetry: controller.refresh),
+              )
+            else if (items.isEmpty && controller.hasExtraFilters)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  title: isVideo ? '没有匹配的视频' : '没有匹配的照片',
+                  message: '当前筛选条件下没有内容，可清除筛选后重新查看。',
+                  icon: Icons.filter_alt_off_outlined,
+                  action: LumaButton(
+                    label: '清除筛选条件',
+                    variant: LumaButtonVariant.secondary,
+                    onPressed: () => controller.clearFilters(includeType: true),
+                  ),
+                ),
+              )
+            else if (items.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  title: widget.fixedLibraryKind == 'personal'
+                      ? '还没有个人视频'
+                      : isVideo
+                      ? '视频库还没有内容'
+                      : '照片库还没有内容',
+                  message: !isVideo && widget.onUploadImages != null
+                      ? '可直接上传本地照片，或前往设置扫描照片媒体源。'
+                      : '在设置中添加对应媒体源并完成扫描后，内容会显示在这里。',
+                  icon: isVideo
+                      ? Icons.video_library_outlined
+                      : Icons.photo_library_outlined,
+                  action: !isVideo && widget.onUploadImages != null
+                      ? LumaButton(
+                          label: '上传图片',
+                          icon: Icons.upload_rounded,
+                          onPressed: _openUpload,
+                        )
+                      : null,
+                ),
+              )
+            else ...[
+              if (loadState == LoadState.error)
+                SliverToBoxAdapter(
+                  child: ErrorState(
+                    compact: true,
+                    title: '媒体库刷新失败',
+                    message: '当前仍显示相同筛选条件下的上次结果。',
+                    retryLabel: '重新刷新',
+                    onRetry: controller.refresh,
+                  ),
+                ),
+              if (isVideo)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.sm,
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.xs,
+                  ),
+                  sliver: TvMediaSliverGrid(
+                    items: items,
+                    onTap: widget.onOpenMedia,
+                    reveal: _tvRevealSafe,
+                  ),
+                )
+              else
+                // TV 照片保持规则网格与统一画框 contain，保证上下方向导航可预测。
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.sm,
+                    LumaLayout.pagePaddingH,
+                    LumaSpacing.xs,
+                  ),
+                  sliver: TvMediaSliverGrid(
+                    items: items,
+                    onTap: _onMediaTap,
+                    artworkFit: BoxFit.contain,
+                    reveal: _tvRevealSafe,
+                    selectionMode: _selectMode,
+                    selectedIds: _selectedIds,
+                    onLongPress: _selectMode ? null : widget.onLongPressMedia,
+                  ),
+                ),
+              if (controller.hasLoadMoreError)
+                SliverToBoxAdapter(
+                  child: ErrorState(
+                    compact: true,
+                    title: '下一页加载失败',
+                    message: '已加载的项目不会丢失，可以继续重试。',
+                    retryLabel: '重试下一页',
+                    onRetry: controller.loadMore,
+                  ),
+                )
+              else if (controller.isLoadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      LumaLayout.pagePaddingH,
+                      LumaSpacing.xs,
+                      LumaLayout.pagePaddingH,
+                      LumaSpacing.xl,
+                    ),
+                    child: Center(
+                      child: SizedBox(
+                        width: 28,
+                        height: 28,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: LumaSpacing.xl),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final scrollHost = PreserveCoveredScroll(
+      controller: _scroll,
+      child: LayoutBuilder(
+        builder: (context, constraints) => TvFocusCollection(
+          itemIds: _tvIds,
+          axis: Axis.vertical,
+          columns: const TvMediaGridGeometry().columnsFor(
+            constraints.maxWidth.clamp(0, LumaTvLayout.contentMaxWidth) -
+                2 * LumaLayout.pagePaddingH,
+          ),
+          revealIndex: _tvRevealSafe.revealIndex,
+          child: scrollContent,
+        ),
+      ),
+    );
+
+    final tvPage = Scaffold(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TvLibraryHeader(
+            title: title,
+            isVideo: isVideo,
+            showBack: !widget.inShell && !widget.embedded,
+            hasExtraFilters: controller.hasExtraFilters,
+            favoritesOnly: controller.favoritesOnly,
+            sort: controller.sort,
+            onSearch: widget.embedded ? null : widget.onOpenSearch,
+            onUpload: isVideo || widget.onUploadImages == null
+                ? null
+                : _openUpload,
+            onRefresh: controller.refresh,
+            onFilters: _openFilters,
+            onFavorites: (selected) =>
+                controller.applyFilters(LibraryFilters(favoritesOnly: selected)),
+            onSort: controller.setSort,
+            onClear: controller.clearFilters,
+            selectionMode: _selectMode,
+            selectedCount: _selectedIds.length,
+            onToggleSelect: isVideo ? null : _toggleSelectionMode,
+            onDeleteSelected: isVideo ? null : _deleteSelected,
+            onSelectAll: isVideo ? null : _selectAllLoaded,
+            onCancelSelection: isVideo ? null : _cancelOrStopSelection,
+            deleting: _deleting,
+            deleteTotal: _deleteTotal,
+            deleteDone: _deleteDone,
+          ),
+          Expanded(child: scrollHost),
+        ],
+      ),
+    );
+    if (widget.embedded) return tvPage;
+    final framedTvPage = widget.inShell
+        ? tvPage
+        : TvKeyBindings(child: TvContentFrame(child: tvPage));
+    return _SelectionScope(
+      active: _selectMode,
+      busy: _deleting,
+      television: true,
+      onCancel: _cancelOrStopSelection,
+      child: framedTvPage,
+    );
+  }
+
+  /// 普通端独立页返回处理：优先正常出栈，深链无历史时回退至影视主分支。
+  void _handleStandardBack() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      unawaited(navigator.maybePop());
+      return;
+    }
+    GoRouter.maybeOf(context)?.go(AppDestination.videos.path);
+  }
+
+  /// 普通端顶栏右上角动作：照片页最多保留上传与多选 2 枚圆钮；
+  /// 个人视频页展示搜索圆钮，极窄屏（< 360dp）补齐「更多操作」菜单以保持筛选排序可达。
+  List<Widget> _standardTopBarActions(
+    BuildContext context, {
+    required LibraryController controller,
+    required bool isVideo,
+    required double availableWidth,
+  }) {
+    if (!isVideo) {
+      return [
+        if (widget.onUploadImages != null)
+          LumaIconButton(
+            icon: Icons.add_photo_alternate_outlined,
+            tooltip: '上传图片',
+            variant: LumaIconButtonVariant.surface,
+            onPressed: _openUpload,
+          ),
+        LumaIconButton(
+          icon: _selectMode ? Icons.close_rounded : Icons.checklist_rounded,
+          tooltip: _selectMode ? '取消选择' : '选择照片',
+          variant: LumaIconButtonVariant.surface,
+          selected: _selectMode,
+          // 删除进行中点击解释为停止剩余批次，避免误以为已取消后台删除。
+          onPressed: _selectMode && _deleting
+              ? _requestDeleteStop
+              : _toggleSelectionMode,
+        ),
+      ];
+    }
+
+    final actions = <Widget>[
+      if (!widget.embedded)
+        LumaIconButton(
+          icon: Icons.search_rounded,
+          tooltip: '搜索',
+          variant: LumaIconButtonVariant.surface,
+          onPressed: widget.onOpenSearch,
+        ),
+    ];
+    if (availableWidth < 360) {
+      final currentSort = controller.sort;
+      actions.add(
+        LumaMenuButton<String>(
+          tooltip: '更多操作',
+          sheetTitle: '筛选与排序',
+          items: [
+            LumaMenuItem<String>(
+              value: 'filter',
+              label: '筛选',
+              icon: Icons.tune_rounded,
+              selected: controller.hasExtraFilters,
+            ),
+            for (final sort in MediaSort.values)
+              LumaMenuItem<String>(
+                value: 'sort:${sort.name}',
+                label: LibrarySortButton.labelOf(sort),
+                icon: Icons.swap_vert_rounded,
+                selected: sort == currentSort,
+              ),
+          ],
+          onSelected: (value) {
+            if (value == 'filter') {
+              unawaited(_openFilters());
+              return;
+            }
+            if (value.startsWith('sort:')) {
+              final name = value.substring(5);
+              for (final sort in MediaSort.values) {
+                if (sort.name == name) {
+                  controller.setSort(sort);
+                  break;
+                }
+              }
+            }
+          },
+          builder: (context, openMenu) => LumaIconButton(
+            icon: Icons.more_vert_rounded,
+            tooltip: '更多操作',
+            variant: LumaIconButtonVariant.surface,
+            badgeDot: controller.hasExtraFilters,
+            onPressed: openMenu,
+          ),
+        ),
+      );
+    }
+    return actions;
+  }
+
+  /// 进入或退出照片批量选择；删除进行中锁定退出，只能先停止批次。
   void _toggleSelectionMode() {
     if (_deleting || widget.type != MediaType.image) return;
     setState(() {
@@ -699,6 +1074,117 @@ class _LibraryPageState extends State<LibraryPage>
       _selectedIds.clear();
       _selectionError = null;
     });
+  }
+
+  /// 非 TV 照片长按直接进入批量选择并勾选该照片；已在选择态时切换其选中态。
+  void _onPhotoLongPress(MediaItem item) {
+    if (_deleting || widget.type != MediaType.image) return;
+    setState(() {
+      if (!_selectMode) {
+        _selectMode = true;
+        _selectedIds.add(item.id);
+      } else if (!_selectedIds.remove(item.id)) {
+        _selectedIds.add(item.id);
+      }
+      _selectionError = null;
+    });
+  }
+
+  /// 桌面悬停左上角勾选圈：若未进入选择态则先进入并选中当前项，否则切换选中。
+  void _enterOrToggleSelectItem(MediaItem item) {
+    if (_deleting || widget.type != MediaType.image) return;
+    setState(() {
+      if (!_selectMode) {
+        _selectMode = true;
+        _selectedIds.add(item.id);
+      } else if (!_selectedIds.remove(item.id)) {
+        _selectedIds.add(item.id);
+      }
+      _selectionError = null;
+    });
+  }
+
+  /// 桌面右键照片卡片弹出的快捷操作弹层：查看信息、收藏、选择与删除。
+  Future<void> _showPhotoContextActions(MediaItem item) async {
+    if (_deleting || widget.type != MediaType.image) return;
+    final media = AppScope.of(context).media;
+    final live = media.findById(item.id) ?? item;
+    final picked = await showLumaChoiceSheet<_PhotoContextAction>(
+      context,
+      title: live.title,
+      selectedValue: null,
+      choices: [
+        const LumaChoiceOption(
+          value: _PhotoContextAction.info,
+          label: '查看信息',
+          icon: Icons.info_outline_rounded,
+        ),
+        LumaChoiceOption(
+          value: _PhotoContextAction.favorite,
+          label: live.isFavorite ? '取消收藏' : '收藏',
+          icon: live.isFavorite
+              ? Icons.favorite_rounded
+              : Icons.favorite_border_rounded,
+        ),
+        const LumaChoiceOption(
+          value: _PhotoContextAction.select,
+          label: '选择',
+          icon: Icons.checklist_rounded,
+        ),
+        const LumaChoiceOption(
+          value: _PhotoContextAction.delete,
+          label: '删除',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    switch (picked) {
+      case _PhotoContextAction.info:
+        await showImageInfoSheet(
+          context,
+          item: live,
+          onTagTap: (tagId, tagName) {
+            if (!mounted) return;
+            final scope = AppScope.of(context);
+            scope.searchRequest.value = SearchRequest(
+              label: tagName,
+              tagId: tagId.isEmpty ? null : tagId,
+            );
+            GoRouter.maybeOf(context)?.goNamed(AppDestination.search.routeName);
+          },
+        );
+      case _PhotoContextAction.favorite:
+        await context.toggleFavoriteWithFeedback(media, live);
+      case _PhotoContextAction.select:
+        _enterOrToggleSelectItem(live);
+      case _PhotoContextAction.delete:
+        await _deleteSinglePhoto(live);
+    }
+  }
+
+  Future<void> _deleteSinglePhoto(MediaItem item) async {
+    final media = AppScope.of(context).media;
+    if (_deleting || _confirmingDelete) return;
+    final generation = media.sessionGeneration;
+    _confirmingDelete = true;
+    bool confirmed;
+    try {
+      confirmed = await confirmImageDeletion(context, count: 1);
+    } finally {
+      _confirmingDelete = false;
+    }
+    if (!mounted || !confirmed || generation != media.sessionGeneration) return;
+    try {
+      await media.deleteImage(item.id);
+      if (mounted) {
+        setState(() => _selectedIds.remove(item.id));
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      context.showLumaSnack('删除失败：${presentUserError(error)}');
+    }
   }
 
   /// 普通态退出选择；删除中改为请求停止剩余批次（当前请求完成即止）。
@@ -820,7 +1306,7 @@ class _LibraryPageState extends State<LibraryPage>
     _openGallery(item, heroTag: heroTag);
   }
 
-  /// 选择态操作栏：呈现与回调在 [LibrarySelectionBar]，状态由页面持有。
+  /// 悬浮选择操作栏：呈现与回调在 [LibrarySelectionBar]，状态由页面持有。
   Widget _selectionBar() => LibrarySelectionBar(
     selectedCount: _selectedIds.length,
     deleting: _deleting,
@@ -832,162 +1318,7 @@ class _LibraryPageState extends State<LibraryPage>
     error: _selectionError,
   );
 
-  /// 窄屏时把次要操作收进溢出菜单：上传/选择/搜索保持独立 48dp 可达，
-  /// 收藏与排序合并为 PopupMenuButton，避免 320px + 大字号下溢出 AppBar。
-  List<Widget> _actions(BuildContext context) {
-    final isImage = widget.type == MediaType.image;
-    // 紧凑分支在更宽的窗口才展开全部按钮；阈值按已上传图库的最大操作数设定。
-    final compact =
-        MediaQuery.sizeOf(context).width < LumaLayout.actionWidthBreakpoint;
-    final primary = <Widget>[
-      if (isImage && widget.onUploadImages != null)
-        IconButton(
-          tooltip: '上传图片',
-          style: IconButton.styleFrom(
-            minimumSize: const Size.square(LumaLayout.minTapTarget),
-            visualDensity: VisualDensity.standard,
-          ),
-          onPressed: _openUpload,
-          icon: const Icon(Icons.upload_rounded),
-        ),
-      if (isImage)
-        IconButton(
-          tooltip: _selectMode ? '退出选择' : '选择图片',
-          style: IconButton.styleFrom(
-            minimumSize: const Size.square(LumaLayout.minTapTarget),
-            visualDensity: VisualDensity.standard,
-          ),
-          // 删除中退出按钮解释为停止剩余批次，避免误以为已取消仍在删除。
-          onPressed: _selectMode && _deleting
-              ? _requestDeleteStop
-              : _toggleSelectionMode,
-          icon: Icon(
-            _selectMode ? Icons.close_rounded : Icons.checklist_rounded,
-          ),
-        ),
-      if (!widget.embedded)
-        IconButton(
-          tooltip: '搜索',
-          onPressed: widget.onOpenSearch,
-          icon: const Icon(Icons.search_rounded),
-        ),
-    ];
-    final secondary = <Widget>[
-      if (widget.type == MediaType.video)
-        IconButton(
-          tooltip: '筛选',
-          onPressed: _openFilters,
-          icon: Badge(
-            isLabelVisible: _controller?.hasExtraFilters ?? false,
-            child: const Icon(Icons.tune_rounded),
-          ),
-        )
-      else
-        IconButton(
-          tooltip: _controller?.favoritesOnly ?? false ? '显示全部图片' : '仅显示收藏',
-          onPressed: () => _controller?.applyFilters(
-            LibraryFilters(
-              favoritesOnly: !(_controller?.favoritesOnly ?? false),
-            ),
-          ),
-          icon: Badge(
-            isLabelVisible: _controller?.favoritesOnly ?? false,
-            child: Icon(
-              _controller?.favoritesOnly ?? false
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-            ),
-          ),
-        ),
-      LibrarySortButton(
-        value: _controller?.sort ?? MediaSort.newest,
-        onChanged: (sort) => _controller?.setSort(sort),
-        showDuration: widget.type == MediaType.video,
-      ),
-    ];
-    if (!compact) return [...primary, ...secondary];
-    // 紧凑分支：筛选/收藏与各排序项直接作为启用菜单项呈现，保证键盘与触控可达且文案匹配媒体类型。
-    final favoritesOnly = _controller?.favoritesOnly ?? false;
-    final hasExtraFilters = _controller?.hasExtraFilters ?? false;
-    final currentSort = _controller?.sort ?? MediaSort.newest;
-    return [
-      ...primary,
-      PopupMenuButton<String>(
-        tooltip: '更多操作',
-        icon: Badge(
-          isLabelVisible: isImage ? favoritesOnly : hasExtraFilters,
-          child: const Icon(Icons.more_vert_rounded),
-        ),
-        itemBuilder: (context) => [
-          if (isImage)
-            PopupMenuItem(
-              value: 'favorite',
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  favoritesOnly
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                ),
-                title: Text(favoritesOnly ? '显示全部图片' : '仅显示收藏'),
-              ),
-            )
-          else
-            PopupMenuItem(
-              value: 'filter',
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Badge(
-                  isLabelVisible: hasExtraFilters,
-                  child: const Icon(Icons.tune_rounded),
-                ),
-                title: const Text('筛选'),
-              ),
-            ),
-          const PopupMenuDivider(),
-          for (final sort in MediaSort.values)
-            if (!isImage || sort != MediaSort.duration)
-              PopupMenuItem(
-                value: 'sort:${sort.name}',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.swap_vert_rounded),
-                  trailing: sort == currentSort
-                      ? const Icon(Icons.check_rounded)
-                      : null,
-                  title: Text(LibrarySortButton.labelOf(sort)),
-                ),
-              ),
-        ],
-        onSelected: (value) {
-          if (value == 'favorite') {
-            _controller?.applyFilters(
-              LibraryFilters(favoritesOnly: !favoritesOnly),
-            );
-            return;
-          }
-          if (value == 'filter') {
-            unawaited(_openFilters());
-            return;
-          }
-          if (value.startsWith('sort:')) {
-            final name = value.substring(5);
-            for (final sort in MediaSort.values) {
-              if (sort.name == name) {
-                _controller?.setSort(sort);
-                break;
-              }
-            }
-          }
-        },
-      ),
-    ];
-  }
-
-  /// 上传页关闭后只刷新当前查询，已加载图片在刷新失败时仍然保留。
+  /// 上传页关闭后只刷新当前查询，已加载照片在刷新失败时仍然保留。
   Future<void> _openUpload() async {
     final upload = widget.onUploadImages;
     if (upload == null || _uploadPageOpen) return;
@@ -1024,6 +1355,151 @@ class _LibraryPageState extends State<LibraryPage>
     if (!mounted || _entrySettled) return;
     setState(() => _entrySettled = true);
   }
+}
+
+/// 顶栏下方贴顶筛选栏：照片页展示「全部 | 收藏」凹槽分段与排序胶囊；
+/// 个人视频页在宽屏展示观看状态分段 + 收藏 + 排序，在窄屏（< 400dp）切换为横向胶囊条防溢出。
+class _LibraryFilterBar extends StatelessWidget {
+  const _LibraryFilterBar({
+    required this.controller,
+    required this.isVideo,
+    required this.availableWidth,
+  });
+
+  final LibraryController controller;
+  final bool isVideo;
+  final double availableWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isVideo) {
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: LumaSpacing.xs,
+          runSpacing: LumaSpacing.xxs,
+          children: [
+            LumaSegmented<bool>(
+              options: const [
+                LumaSegmentOption(value: false, label: '全部'),
+                LumaSegmentOption(value: true, label: '收藏'),
+              ],
+              value: controller.favoritesOnly,
+              onChanged: (favoritesOnly) => controller.applyFilters(
+                LibraryFilters(favoritesOnly: favoritesOnly),
+              ),
+            ),
+            LibrarySortButton(
+              value: controller.sort,
+              onChanged: controller.setSort,
+              showDuration: false,
+              compact: true,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final favoritePill = LumaPill(
+      label: '收藏',
+      icon: controller.favoritesOnly
+          ? Icons.favorite_rounded
+          : Icons.favorite_border_rounded,
+      selected: controller.favoritesOnly,
+      accentSelected: true,
+      elevated: true,
+      onTap: () => controller.applyFilters(
+        LibraryFilters(
+          status: controller.status,
+          favoritesOnly: !controller.favoritesOnly,
+        ),
+      ),
+    );
+    final sortButton = LibrarySortButton(
+      value: controller.sort,
+      onChanged: controller.setSort,
+      showDuration: true,
+      compact: true,
+    );
+
+    if (availableWidth < 400) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final option in _watchStatusOptions) ...[
+              LumaPill(
+                label: option.label,
+                selected: controller.status == option.value,
+                elevated: true,
+                onTap: () => controller.applyFilters(
+                  LibraryFilters(
+                    status: option.value,
+                    favoritesOnly: controller.favoritesOnly,
+                  ),
+                ),
+              ),
+              const SizedBox(width: LumaSpacing.xs),
+            ],
+            favoritePill,
+            const SizedBox(width: LumaSpacing.xs),
+            sortButton,
+          ],
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: LumaSpacing.sm,
+        runSpacing: LumaSpacing.xxs,
+        children: [
+          LumaSegmented<WatchStatus?>(
+            options: _watchStatusOptions,
+            value: controller.status,
+            onChanged: (status) => controller.applyFilters(
+              LibraryFilters(
+                status: status,
+                favoritesOnly: controller.favoritesOnly,
+              ),
+            ),
+          ),
+          Wrap(
+            spacing: LumaSpacing.xs,
+            runSpacing: LumaSpacing.xxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [favoritePill, sortButton],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _watchStatusOptions = <LumaSegmentOption<WatchStatus?>>[
+  LumaSegmentOption(value: null, label: '全部'),
+  LumaSegmentOption(value: WatchStatus.unwatched, label: '未看'),
+  LumaSegmentOption(value: WatchStatus.watching, label: '观看中'),
+  LumaSegmentOption(value: WatchStatus.watched, label: '已看'),
+];
+
+/// 与共享瀑布流共用响应式列数断点，直接在布局阶段选列数以避免滚动期频繁重建。
+class _LibraryMasonryGridDelegate extends SliverSimpleGridDelegate {
+  const _LibraryMasonryGridDelegate();
+
+  @override
+  int getCrossAxisCount(
+    SliverConstraints constraints,
+    double crossAxisSpacing,
+  ) => LumaLayout.gridColumns(constraints.crossAxisExtent);
+
+  @override
+  bool shouldRelayout(_LibraryMasonryGridDelegate oldDelegate) => false;
 }
 
 /// 选择态下的返回/Escape 作用域：路由 PopScope 拦截系统返回并先退出选择，

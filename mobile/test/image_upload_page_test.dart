@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma/app/app_dependencies.dart';
 import 'package:luma/app/app_scope.dart';
+import 'package:luma/core/theme.dart';
 import 'package:luma/data/mock/mock_connection_service.dart';
 import 'package:luma/data/mock/mock_media_repository.dart';
 import 'package:luma/data/models/api_source.dart';
@@ -16,6 +17,7 @@ import 'package:luma/features/uploads/image_upload_controller.dart';
 import 'package:luma/features/uploads/image_upload_page.dart';
 import 'package:luma/features/uploads/local_image_picker.dart';
 import 'package:luma/features/uploads/widgets/upload_queue_list.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   Future<void> pumpPage(
@@ -46,8 +48,8 @@ void main() {
       AppScope(
         dependencies: dependencies,
         child: MaterialApp(
-          theme: ThemeData.light(),
-          darkTheme: ThemeData.dark(),
+          theme: LumaTheme.light(),
+          darkTheme: LumaTheme.dark(),
           themeMode: themeMode,
           home: ImageUploadPage(controller: controller, onPop: onPop),
         ),
@@ -81,9 +83,11 @@ void main() {
     expect(find.text('保存到'), findsOneWidget);
     expect(find.text('家庭照片'), findsOneWidget);
     expect(find.text('选择图片'), findsOneWidget);
-    // 48dp 触控目标：选择图片按钮至少有视觉高度。
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
+    // 48dp 触控目标：选择图片按钮保持可用且不低于最小点击高度。
+    final pickFinder = find.widgetWithText(LumaButton, '选择图片');
+    final button = tester.widget<LumaButton>(pickFinder);
     expect(button.onPressed, isNotNull);
+    expect(tester.getSize(pickFinder).height, greaterThanOrEqualTo(48));
   });
 
   testWidgets('wide window keeps selector bounded and centered', (
@@ -93,8 +97,8 @@ void main() {
     await pumpPage(tester, controller: controller, size: const Size(1280, 800));
     expect(find.text('保存到'), findsOneWidget);
     expect(find.text('选择图片'), findsOneWidget);
-    // 宽屏主操作被限宽居中：按钮宽度不超过 actionMaxWidth。
-    final bar = tester.getSize(find.byType(FilledButton).first);
+    // 宽屏主操作被限宽居中：按钮宽度不超过 360dp。
+    final bar = tester.getSize(find.widgetWithText(LumaButton, '选择图片'));
     expect(bar.width, lessThanOrEqualTo(360));
   });
 
@@ -129,7 +133,7 @@ void main() {
     );
     // 入场自动选图已加入队列。
     expect(find.text('a.jpg'), findsOneWidget);
-    await tester.tap(find.text('开始上传'));
+    await tester.tap(find.text('开始上传（1）'));
     await tester.pumpAndSettle();
     expect(find.text('已上传'), findsOneWidget);
     expect(find.text('完成'), findsOneWidget);
@@ -250,7 +254,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('上传图片'), findsOneWidget);
     // 空队列直接返回：无确认框，结果由实际成功标记决定。
-    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.bySemanticsLabel('返回'));
     await tester.pumpAndSettle();
     expect(find.text('上传图片'), findsNothing);
     expect(pushedResult, isFalse);
@@ -265,8 +269,8 @@ void main() {
     );
     await pumpPage(tester, controller: controller);
     // 连续两次返回请求：确认框只开一次（队列来自入场自动选图）。
-    await tester.tap(find.byTooltip('返回'));
-    await tester.tap(find.byTooltip('返回'), warnIfMissed: false);
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.tap(find.bySemanticsLabel('返回'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('放弃上传？'), findsOneWidget);
     await tester.tap(find.text('继续上传'));
@@ -299,7 +303,9 @@ void main() {
     expect(picker.callCount, 0);
     expect(find.text('没有可用媒体源'), findsOneWidget);
     // 无目录时选图按钮禁用而不是隐藏。
-    final pick = tester.widget<FilledButton>(find.byType(FilledButton).first);
+    final pick = tester.widget<LumaButton>(
+      find.widgetWithText(LumaButton, '选择图片'),
+    );
     expect(pick.onPressed, isNull);
   });
 }

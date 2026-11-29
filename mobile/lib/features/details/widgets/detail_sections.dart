@@ -1,17 +1,19 @@
+// 详情页标签与笔记区块：标签使用可点击 LumaPill 直达搜索，笔记以 LumaSurface 承载并支持点击编辑。
+// 文件属性已合并至 MediaMetadata 的统一 LumaKeyValueList，避免页面底部信息分散。
 import 'package:flutter/material.dart';
 
 import '../../../app/app_navigation.dart';
 import '../../../app/app_scope.dart';
-import '../../../features/search/search_request.dart';
-import '../../../features/shell/app_destination.dart';
 import '../../../core/extensions.dart';
 import '../../../core/theme.dart';
 import '../../../data/models/media_item.dart';
-import '../../../shared/layout/section_header.dart';
-import '../../../shared/layout/surface_card.dart';
+import '../../../features/search/search_request.dart';
+import '../../../features/shell/app_destination.dart';
+import '../../../shared/ui/luma_ui.dart';
 import '../details_controller.dart';
 import '../dialogs/note_editor_dialog.dart';
 
+/// 展示详情页的标签胶囊与笔记卡片，并处理标签检索与笔记保存反馈。
 class DetailSections extends StatelessWidget {
   const DetailSections({super.key, required this.controller});
 
@@ -21,62 +23,50 @@ class DetailSections extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = controller.item;
     if (item == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (item.tags.isNotEmpty) ...[
-          const SectionHeader(title: '标签'),
+          const LumaSection(title: '标签'),
           const SizedBox(height: LumaSpacing.xs),
           Wrap(
             spacing: LumaSpacing.xs,
-            runSpacing: LumaSpacing.xs,
-            children: item.tags
-                .map(
-                  (tag) => ActionChip(
-                    label: Text(tag),
-                    onPressed: () => _searchTag(context, tag),
-                  ),
-                )
-                .toList(),
+            runSpacing: LumaSpacing.xxs,
+            children: [
+              for (final tag in item.tags)
+                LumaPill(
+                  label: tag,
+                  elevated: true,
+                  onTap: () => _searchTag(context, tag),
+                ),
+            ],
           ),
           const SizedBox(height: LumaSpacing.xl),
         ],
-        SectionHeader(
+        LumaSection(
           title: '笔记',
-          action: TextButton.icon(
+          trailing: LumaButton(
+            label: '编辑',
+            icon: Icons.edit_outlined,
+            variant: LumaButtonVariant.ghost,
+            size: LumaButtonSize.small,
             onPressed: () => _editNote(context, item),
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: const Text('编辑'),
           ),
         ),
-        SurfaceCard(
+        const SizedBox(height: LumaSpacing.xs),
+        LumaSurface(
+          onTap: () => _editNote(context, item),
+          semanticsLabel: '编辑笔记',
           child: Text(
             item.note.isEmpty ? '还没有笔记。记录关于这段影像的想法。' : item.note,
-            style: TextStyle(
-              color: item.note.isEmpty
-                  ? Theme.of(context).colorScheme.onSurfaceVariant
-                  : null,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: item.note.isEmpty ? surfaces.muted : surfaces.ink,
             ),
           ),
         ),
-        if (item.directory.isNotEmpty) ...[
-          const SizedBox(height: LumaSpacing.xl),
-          const SectionHeader(title: '文件信息'),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.storage_rounded),
-            title: const Text('媒体源'),
-            subtitle: Text(
-              item.sourceName.isEmpty ? item.sourceId : item.sourceName,
-            ),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.insert_drive_file_outlined),
-            title: const Text('文件名'),
-            subtitle: Text(item.filename),
-          ),
-        ],
       ],
     );
   }

@@ -25,7 +25,18 @@ StatefulShellRoute buildShellRoutes() => StatefulShellRoute(
           path: AppDestination.home.path,
           builder: (context, _) => HomePage(
             onOpenMedia: (item, {heroTag}) =>
-                context.openMediaDetails(item, heroTag: heroTag),
+                context.openMediaOrCatalog(item, heroTag: heroTag),
+            onOpenCatalog: (item, {heroTag}) =>
+                context.openCatalogDetails(item, heroTag: heroTag),
+            onOpenPhotoGallery: (gallery, {heroTag}) async {
+              final item = gallery.currentItem;
+              if (item == null) return;
+              await context.openImagePreview(
+                item,
+                heroTag: heroTag,
+                gallery: gallery,
+              );
+            },
             onOpenSearch: () => context.goToDestination(AppDestination.search),
           ),
         ),
@@ -88,7 +99,9 @@ StatefulShellRoute buildShellRoutes() => StatefulShellRoute(
           path: AppDestination.search.path,
           builder: (context, _) => SearchPage(
             onOpenMedia: (item, {heroTag}) =>
-                context.openMediaDetails(item, heroTag: heroTag),
+                context.openMediaOrCatalog(item, heroTag: heroTag),
+            onOpenCatalog: (item, {heroTag}) =>
+                context.openCatalogDetails(item, heroTag: heroTag),
           ),
         ),
       ],

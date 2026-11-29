@@ -1,22 +1,26 @@
-// 作品详情影院首屏负责背景、海报、身份资料和首要操作。
-// 它只读取 CatalogItem，不直接请求图片或持久化收藏状态。
+// 作品详情影院首屏负责背景、海报、语义元信息与智能主播放操作。
+// 普通端收藏按钮已上移至页面顶栏，首屏仅保留单一主播放按钮及有进度时的从头播放；
+// TV 端委托 TvCatalogDetailHero 保持十英尺影院横幅与遥控首焦点行为。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
 import '../../../data/models/api_catalog.dart';
-import '../../../shared/formatters/duration_formatter.dart';
-import '../../../shared/layout/adaptive_action_width.dart';
+import '../../../shared/formatters/resolution_formatter.dart';
 import '../../../shared/media/authenticated_media_image.dart';
+import '../../../shared/ui/luma_ui.dart';
 import 'catalog_card.dart';
+import 'tv_catalog_detail_hero.dart';
 
-// 断点与海报尺寸集中在文件顶部，避免在布局分支里散落魔法数。
-const _posterWide = 208.0;
+// 断点与海报尺寸集中在此，避免在布局分支里散落魔法数。
+const _detailHeroMaxWidth = 1200.0;
+const _wideBackdropHeight = 420.0;
+const _posterWide = 240.0;
 const _posterCompact = 128.0;
 const _posterTiny = 104.0;
 const _identityStackBreakpoint = 260.0;
 const _posterShrinkBreakpoint = 360.0;
 
-/// 以自然高度布局横幅、海报、标题信息和播放操作，适配窄屏与大字体。
+/// 以自然高度布局横幅、海报、语义元信息与播放主操作，适配窄屏、大字体与桌面宽屏。
 class CatalogDetailHero extends StatelessWidget {
   /// 构建作品详情首屏；[heroTag] 仅连接来源海报，不叠加页面位移动画。
   const CatalogDetailHero({
@@ -44,395 +48,267 @@ class CatalogDetailHero extends StatelessWidget {
   final ValueChanged<String> onPlayFromStart;
   final VoidCallback onToggleFavorite;
 
-  /// TV：主播放/从头播放/收藏在首次有效内容时获得初始焦点。
+  /// TV：委托十英尺横幅，在首次有效内容出现时把焦点交给播放或收藏按钮。
   final bool television;
 
   @override
-  Widget build(BuildContext context) => television
-      ? _TvCatalogHero(
-          item: item,
-          heroTag: heroTag,
-          loadBackdrop: loadBackdrop,
-          favorite: favorite,
-          savingFavorite: savingFavorite,
-          onPlay: onPlay,
-          onPlayFromStart: onPlayFromStart,
-          onToggleFavorite: onToggleFavorite,
-        )
-      : LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide =
-                constraints.maxWidth >= LumaLayout.detailTwoColumnBreakpoint;
-            // 资料区始终与海报并列，常规手机宽度仅缩小海报而不改成上下结构。
-            // 这样评分、时长和标签会持续处于海报右侧的同一视觉组。
-            final stackIdentity =
-                constraints.maxWidth < _identityStackBreakpoint;
-            final posterWidth = isWide
-                ? _posterWide
-                : constraints.maxWidth < _posterShrinkBreakpoint
-                ? _posterTiny
-                : _posterCompact;
-            final scheme = Theme.of(context).colorScheme;
-            final backdropFallback = ColoredBox(
-              color: scheme.surfaceContainerLow,
-            );
-            final posterContent = _HeroPoster(item: item);
-            final poster = SizedBox(
-              width: posterWidth,
-              child: heroTag == null
-                  ? posterContent
-                  : Hero(
-                      tag: heroTag!,
-                      createRectTween: CatalogCard.straightRectTween,
-                      flightShuttleBuilder:
-                          CatalogCard.preserveSourceHeroFlight,
-                      child: posterContent,
-                    ),
-            );
-            final information = _HeroInformation(item: item);
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: loadBackdrop
-                      ? AuthenticatedMediaImage(
-                          path: item.backdropUrl.isEmpty
-                              ? item.thumbnailUrl
-                              : item.backdropUrl,
-                          cacheWidth: isWide ? 1280 : 960,
-                          fadeInDuration: LumaMotion.forContext(
-                            context,
-                            LumaMotion.normal,
-                          ),
-                          fallback: backdropFallback,
-                        )
-                      : backdropFallback,
-                ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LumaGradients.heroFade(scheme.surface),
-                    ),
-                  ),
-                ),
-                SafeArea(
-                  bottom: false,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: LumaLayout.detailMaxWidth,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          LumaSpacing.lg,
-                          kToolbarHeight + LumaSpacing.xl,
-                          LumaSpacing.lg,
-                          LumaSpacing.xl,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (stackIdentity) ...[
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: poster,
-                              ),
-                              const SizedBox(height: LumaSpacing.lg),
-                              information,
-                            ] else
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  poster,
-                                  const SizedBox(width: LumaSpacing.md),
-                                  Expanded(child: information),
-                                ],
-                              ),
-                            const SizedBox(height: LumaSpacing.xl),
-                            AdaptiveActionWidth(
-                              child: _PrimaryPlayButton(
-                                item: item,
-                                onPlay: onPlay,
-                              ),
-                            ),
-                            const SizedBox(height: LumaSpacing.sm),
-                            AdaptiveActionWidth(
-                              child: _SecondaryActions(
-                                item: item,
-                                vertical: stackIdentity,
-                                favorite: favorite,
-                                savingFavorite: savingFavorite,
-                                onPlayFromStart: onPlayFromStart,
-                                onToggleFavorite: onToggleFavorite,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-}
-
-// 电视首屏以横幅与观看动作为中心，海报和完整身份资料放在横幅下方。
-// 背景沿用路由结算开关，来源海报沿用原来的缩略图与 Hero 飞行约束。
-class _TvCatalogHero extends StatelessWidget {
-  const _TvCatalogHero({
-    required this.item,
-    required this.heroTag,
-    required this.loadBackdrop,
-    required this.favorite,
-    required this.savingFavorite,
-    required this.onPlay,
-    required this.onPlayFromStart,
-    required this.onToggleFavorite,
-  });
-
-  final CatalogItem item;
-  final String? heroTag;
-  final bool loadBackdrop;
-  final bool favorite;
-  final bool savingFavorite;
-  final ValueChanged<String> onPlay;
-  final ValueChanged<String> onPlayFromStart;
-  final VoidCallback onToggleFavorite;
-
-  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final poster = _HeroPoster(item: item);
-    final canPlay = item.playableMediaId.isNotEmpty;
-    final metadata = [
-      if (item.year != null) '${item.year}',
-      if (item.kind == CatalogKind.movie && item.durationMs != null)
-        formatDuration(Duration(milliseconds: item.durationMs!)),
-      if (item.kind == CatalogKind.series) '${item.episodeCount} 集',
-      if (item.resolution.isNotEmpty) item.resolution,
-      if (item.communityRating != null)
-        '★ ${item.communityRating!.toStringAsFixed(1)}',
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Stack(
-          key: const ValueKey('tv-catalog-cinematic-header'),
-          children: [
-            Positioned.fill(
-              child: loadBackdrop
-                  ? AuthenticatedMediaImage(
-                      path: item.backdropUrl.isEmpty
-                          ? item.thumbnailUrl
-                          : item.backdropUrl,
-                      cacheWidth: 1280,
-                      fit: BoxFit.cover,
-                      fallback: ColoredBox(color: colors.surface),
-                    )
-                  : ColoredBox(color: colors.surface),
-            ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LumaGradients.sideFade(colors.surface),
+    final startId = _startMediaId(item);
+    if (television) {
+      return TvCatalogDetailHero(
+        item: item,
+        heroTag: heroTag,
+        loadBackdrop: loadBackdrop,
+        favorite: favorite,
+        savingFavorite: savingFavorite,
+        onPlay: onPlay,
+        onPlayFromStart: onPlayFromStart,
+        onToggleFavorite: onToggleFavorite,
+        startMediaId: startId,
+      );
+    }
+
+    final surfaces = context.lumaSurfaces;
+    final cue = _resolvePlaybackCue(item, startMediaId: startId);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final isWide = width >= LumaLayout.navigationRailBreakpoint;
+        final stackIdentity = width < _identityStackBreakpoint;
+        final posterWidth = isWide
+            ? _posterWide
+            : width < _posterShrinkBreakpoint
+            ? _posterTiny
+            : _posterCompact;
+        final horizontalPadding = LumaPageMetrics.horizontalPadding(width);
+        final backdropFallback = ColoredBox(color: surfaces.sunken);
+        final posterContent = _HeroPoster(item: item);
+        final poster = SizedBox(
+          width: posterWidth,
+          child: heroTag == null
+              ? posterContent
+              : Hero(
+                  tag: heroTag!,
+                  createRectTween: CatalogCard.straightRectTween,
+                  flightShuttleBuilder: CatalogCard.preserveSourceHeroFlight,
+                  child: posterContent,
                 ),
+        );
+        final backdrop = loadBackdrop
+            ? AuthenticatedMediaImage(
+                path: item.backdropUrl.isEmpty
+                    ? item.thumbnailUrl
+                    : item.backdropUrl,
+                cacheWidth: isWide ? 1280 : 960,
+                fadeInDuration: LumaMotion.forContext(
+                  context,
+                  LumaMotion.normal,
+                ),
+                fallback: backdropFallback,
+              )
+            : backdropFallback;
+        final fadeOverlay = DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LumaGradients.heroFade(surfaces.canvas),
+          ),
+        );
+
+        if (isWide) {
+          return _buildWideHero(
+            context,
+            backdrop: backdrop,
+            fadeOverlay: fadeOverlay,
+            poster: poster,
+            cue: cue,
+            horizontalPadding: horizontalPadding,
+          );
+        }
+        return _buildPhoneHero(
+          context,
+          backdrop: backdrop,
+          fadeOverlay: fadeOverlay,
+          poster: poster,
+          cue: cue,
+          stackIdentity: stackIdentity,
+          horizontalPadding: horizontalPadding,
+        );
+      },
+    );
+  }
+
+  Widget _buildPhoneHero(
+    BuildContext context, {
+    required Widget backdrop,
+    required Widget fadeOverlay,
+    required Widget poster,
+    required _PlaybackCue cue,
+    required bool stackIdentity,
+    required double horizontalPadding,
+  }) {
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final minBackdropHeight = (viewportHeight * 0.52).clamp(320.0, 480.0);
+    final canPlay = item.playableMediaId.isNotEmpty;
+
+    return Stack(
+      children: [
+        Positioned.fill(child: backdrop),
+        Positioned.fill(child: fadeOverlay),
+        SafeArea(
+          bottom: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minBackdropHeight),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                64 + LumaSpacing.md,
+                horizontalPadding,
+                LumaSpacing.lg,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (stackIdentity) ...[
+                    Align(alignment: Alignment.centerLeft, child: poster),
+                    const SizedBox(height: LumaSpacing.md),
+                    _HeroInformation(item: item, wide: false),
+                  ] else
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        poster,
+                        const SizedBox(width: LumaSpacing.md),
+                        Expanded(
+                          child: _HeroInformation(item: item, wide: false),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: LumaSpacing.lg),
+                  LumaButton(
+                    key: const ValueKey('catalog-detail-play'),
+                    label: cue.primaryLabel,
+                    icon: Icons.play_arrow_rounded,
+                    size: LumaButtonSize.large,
+                    playAccent: true,
+                    expand: true,
+                    onPressed: canPlay
+                        ? () => onPlay(item.playableMediaId)
+                        : null,
+                  ),
+                  if (cue.showReplay) ...[
+                    const SizedBox(height: LumaSpacing.xs),
+                    LumaButton(
+                      key: const ValueKey('catalog-detail-replay'),
+                      label: '从头播放',
+                      icon: Icons.replay_rounded,
+                      variant: LumaButtonVariant.ghost,
+                      size: LumaButtonSize.medium,
+                      expand: true,
+                      onPressed: () => onPlayFromStart(cue.startMediaId),
+                    ),
+                  ],
+                ],
               ),
             ),
-            LayoutBuilder(
-              builder: (context, constraints) => Padding(
-                padding: const EdgeInsets.all(LumaSpacing.xl),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: LumaTvLayout.heroMinHeight,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width:
-                          constraints.maxWidth >= LumaTvLayout.detailSplitWidth
-                          ? constraints.maxWidth * 0.65
-                          : constraints.maxWidth,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWideHero(
+    BuildContext context, {
+    required Widget backdrop,
+    required Widget fadeOverlay,
+    required Widget poster,
+    required _PlaybackCue cue,
+    required double horizontalPadding,
+  }) {
+    final canPlay = item.playableMediaId.isNotEmpty;
+
+    return Stack(
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: _wideBackdropHeight,
+          child: backdrop,
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: _wideBackdropHeight,
+          child: fadeOverlay,
+        ),
+        SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _detailHeroMaxWidth),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  64 + LumaSpacing.xl,
+                  horizontalPadding,
+                  LumaSpacing.xl,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    poster,
+                    const SizedBox(width: LumaSpacing.xl),
+                    Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.headlineLarge,
-                          ),
-                          const SizedBox(height: LumaSpacing.sm),
-                          Text(
-                            metadata.join(' · '),
-                            style: theme.textTheme.bodyLarge,
-                          ),
-                          const SizedBox(height: LumaSpacing.xl),
+                          _HeroInformation(item: item, wide: true),
+                          const SizedBox(height: LumaSpacing.lg),
                           Wrap(
-                            spacing: LumaSpacing.md,
-                            runSpacing: LumaSpacing.sm,
+                            spacing: LumaSpacing.sm,
+                            runSpacing: LumaSpacing.xs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              FilledButton.icon(
-                                key: const ValueKey('tv-catalog-play'),
-                                autofocus: canPlay,
-                                onFocusChange: _revealTvAction,
-                                onPressed: canPlay
-                                    ? () => onPlay(item.playableMediaId)
-                                    : null,
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: Text(
-                                  item.progressMs > 0 ? '继续观看' : '播放',
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minWidth: 168,
+                                ),
+                                child: LumaButton(
+                                  key: const ValueKey('catalog-detail-play'),
+                                  label: cue.primaryLabel,
+                                  icon: Icons.play_arrow_rounded,
+                                  size: LumaButtonSize.large,
+                                  playAccent: true,
+                                  onPressed: canPlay
+                                      ? () => onPlay(item.playableMediaId)
+                                      : null,
                                 ),
                               ),
-                              OutlinedButton.icon(
-                                autofocus: !canPlay && !savingFavorite,
-                                onFocusChange: _revealTvAction,
-                                onPressed: savingFavorite
-                                    ? null
-                                    : onToggleFavorite,
-                                icon: Icon(
-                                  favorite
-                                      ? Icons.favorite_rounded
-                                      : Icons.favorite_border_rounded,
-                                ),
-                                label: Text(favorite ? '已收藏' : '加入喜欢'),
-                              ),
-                              if (_startMediaId(item).isNotEmpty)
-                                TextButton.icon(
-                                  onFocusChange: _revealTvAction,
+                              if (cue.showReplay)
+                                LumaButton(
+                                  key: const ValueKey('catalog-detail-replay'),
+                                  label: '从头播放',
+                                  icon: Icons.replay_rounded,
+                                  variant: LumaButtonVariant.ghost,
+                                  size: LumaButtonSize.medium,
                                   onPressed: () =>
-                                      onPlayFromStart(_startMediaId(item)),
-                                  icon: const Icon(Icons.replay_rounded),
-                                  label: const Text('从头播放'),
+                                      onPlayFromStart(cue.startMediaId),
                                 ),
                             ],
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        Padding(
-          key: const ValueKey('tv-catalog-identity'),
-          padding: const EdgeInsets.all(LumaSpacing.xl),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 120,
-                child: heroTag == null
-                    ? poster
-                    : Hero(
-                        tag: heroTag!,
-                        createRectTween: CatalogCard.straightRectTween,
-                        flightShuttleBuilder:
-                            CatalogCard.preserveSourceHeroFlight,
-                        child: poster,
-                      ),
-              ),
-              const SizedBox(width: LumaSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (item.originalTitle.isNotEmpty &&
-                        item.originalTitle != item.title)
-                      Text(
-                        item.originalTitle,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    const SizedBox(height: LumaSpacing.sm),
-                    Text(
-                      [
-                        ...item.genres.map((genre) => genre.name),
-                        ...item.countries.map((country) => country.name),
-                        if (item.certification.isNotEmpty) item.certification,
-                      ].join(' · '),
-                      style: theme.textTheme.bodyMedium,
-                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _SecondaryActions extends StatelessWidget {
-  const _SecondaryActions({
-    required this.item,
-    required this.vertical,
-    required this.favorite,
-    required this.savingFavorite,
-    required this.onPlayFromStart,
-    required this.onToggleFavorite,
-  });
-
-  final CatalogItem item;
-  final bool vertical;
-  final bool favorite;
-  final bool savingFavorite;
-  final ValueChanged<String> onPlayFromStart;
-  final VoidCallback onToggleFavorite;
-
-  @override
-  Widget build(BuildContext context) {
-    final canPlayFromStart = _startMediaId(item).isNotEmpty;
-    final children = [
-      OutlinedButton.icon(
-        onPressed: canPlayFromStart
-            ? () => onPlayFromStart(_startMediaId(item))
-            : null,
-        icon: const Icon(Icons.replay_rounded),
-        label: const Text('从头播放'),
-        style: _secondaryActionStyle(context),
-      ),
-      OutlinedButton.icon(
-        onPressed: savingFavorite ? null : onToggleFavorite,
-        icon: Icon(
-          favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-        ),
-        label: Text(favorite ? '已收藏' : '加入喜欢'),
-        style: _secondaryActionStyle(context),
-      ),
-    ];
-    if (vertical) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          children.first,
-          const SizedBox(height: LumaSpacing.sm),
-          children.last,
-        ],
-      );
-    }
-    return Row(
-      children: [
-        Expanded(child: children.first),
-        const SizedBox(width: LumaSpacing.sm),
-        Expanded(child: children.last),
-      ],
-    );
-  }
-
-  ButtonStyle _secondaryActionStyle(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return OutlinedButton.styleFrom(
-      foregroundColor: scheme.onSurface,
-      side: BorderSide(color: scheme.outline),
-      minimumSize: const Size(0, LumaLayout.buttonHeight),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(LumaRadii.medium),
-      ),
     );
   }
 }
@@ -443,107 +319,102 @@ class _HeroPoster extends StatelessWidget {
   final CatalogItem item;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(LumaRadii.large),
-    child: AspectRatio(
-      aspectRatio: 2 / 3,
-      child: AuthenticatedMediaImage(
-        path: item.posterUrl,
-        cacheWidth: 480,
-        fallback: Builder(
-          builder: (context) {
-            final scheme = Theme.of(context).colorScheme;
-            return ColoredBox(
-              color: scheme.surfaceContainerLow,
-              child: Icon(
-                item.kind == CatalogKind.movie
-                    ? Icons.movie_outlined
-                    : Icons.tv_outlined,
-                color: scheme.onSurfaceVariant,
-                size: 52,
-              ),
-            );
-          },
+  Widget build(BuildContext context) {
+    final surfaces = context.lumaSurfaces;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(LumaRadii.poster),
+      child: AspectRatio(
+        aspectRatio: 2 / 3,
+        child: AuthenticatedMediaImage(
+          path: item.posterUrl,
+          cacheWidth: 480,
+          fallback: ColoredBox(
+            color: surfaces.sunken,
+            child: Icon(
+              item.kind == CatalogKind.movie
+                  ? Icons.movie_outlined
+                  : Icons.tv_outlined,
+              color: surfaces.muted,
+              size: 52,
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _HeroInformation extends StatelessWidget {
-  const _HeroInformation({required this.item});
+  const _HeroInformation({required this.item, required this.wide});
 
   final CatalogItem item;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
-    final details = [
+    final theme = Theme.of(context);
+    final surfaces = context.lumaSurfaces;
+    final resolution = formatSemanticResolution(item.resolution);
+    final duration = item.kind == CatalogKind.movie
+        ? _formatHumanDuration(item.durationMs)
+        : '';
+    final metaParts = <String>[
       if (item.year != null) '${item.year}',
-      if (item.kind == CatalogKind.movie && item.durationMs != null)
-        formatDuration(Duration(milliseconds: item.durationMs!)),
-      if (item.kind == CatalogKind.series) '${item.episodeCount} 集',
-      if (item.resolution.isNotEmpty) item.resolution,
-      if (item.certification.isNotEmpty) item.certification,
+      if (duration.isNotEmpty) duration,
+      if (item.kind == CatalogKind.series && item.episodeCount > 0)
+        '${item.episodeCount} 集',
+      if (resolution.isNotEmpty) resolution,
     ];
-    final scheme = Theme.of(context).colorScheme;
+    final hasRating = item.communityRating != null;
+    final titleStyle = wide
+        ? theme.textTheme.headlineLarge?.copyWith(color: surfaces.ink)
+        : theme.textTheme.headlineMedium?.copyWith(color: surfaces.ink);
+    final metaStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: surfaces.muted,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          item.title,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineMedium?.copyWith(color: scheme.onSurface),
-        ),
-        if (item.originalTitle.isNotEmpty && item.originalTitle != item.title)
-          Padding(
-            padding: const EdgeInsets.only(top: LumaSpacing.xxs),
-            child: Text(
-              item.originalTitle,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+        Text(item.title, style: titleStyle),
+        if (item.originalTitle.isNotEmpty &&
+            item.originalTitle != item.title) ...[
+          const SizedBox(height: LumaSpacing.xxs),
+          Text(
+            item.originalTitle,
+            style: theme.textTheme.bodyMedium?.copyWith(color: surfaces.muted),
           ),
-        const SizedBox(height: LumaSpacing.sm),
-        Text(
-          details.join(' · '),
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        if (item.communityRating != null || item.genres.isNotEmpty) ...[
+        ],
+        if (metaParts.isNotEmpty || hasRating) ...[
           const SizedBox(height: LumaSpacing.sm),
           Wrap(
-            spacing: LumaSpacing.xs,
-            runSpacing: LumaSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
             children: [
-              if (item.communityRating != null)
+              if (metaParts.isNotEmpty)
+                Text(metaParts.join(' · '), style: metaStyle),
+              if (metaParts.isNotEmpty && hasRating) Text('·', style: metaStyle),
+              if (hasRating)
                 Text(
                   '★ ${item.communityRating!.toStringAsFixed(1)}',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleMedium?.copyWith(color: scheme.primary),
-                ),
-              ...item.genres
-                  .take(2)
-                  .map(
-                    (genre) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: LumaSpacing.sm,
-                        vertical: LumaSpacing.xs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(LumaRadii.small),
-                      ),
-                      child: Text(
-                        genre.name,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: scheme.onSurface),
-                      ),
-                    ),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: surfaces.accentText,
+                    fontWeight: FontWeight.w600,
                   ),
+                ),
+            ],
+          ),
+        ],
+        if (item.genres.isNotEmpty) ...[
+          const SizedBox(height: LumaSpacing.xs),
+          Wrap(
+            spacing: LumaSpacing.xs,
+            runSpacing: 0,
+            children: [
+              for (final genre in item.genres.take(wide ? 4 : 3))
+                LumaPill(label: genre.name),
             ],
           ),
         ],
@@ -552,45 +423,84 @@ class _HeroInformation extends StatelessWidget {
   }
 }
 
-class _PrimaryPlayButton extends StatelessWidget {
-  const _PrimaryPlayButton({required this.item, required this.onPlay});
+class _PlaybackCue {
+  const _PlaybackCue({
+    required this.primaryLabel,
+    required this.showReplay,
+    required this.startMediaId,
+  });
 
-  final CatalogItem item;
-  final ValueChanged<String> onPlay;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      child: FilledButton.icon(
-        onPressed: item.playableMediaId.isEmpty
-            ? null
-            : () => onPlay(item.playableMediaId),
-        icon: const Icon(Icons.play_arrow_rounded),
-        label: Text(item.progressMs > 0 ? '继续观看' : '播放'),
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(0, LumaLayout.buttonHeight),
-          textStyle: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(LumaRadii.medium),
-          ),
-        ),
-      ),
-    );
-  }
+  final String primaryLabel;
+  final bool showReplay;
+  final String startMediaId;
 }
 
-/// 获焦后揭示实际按钮；刷新没有焦点变化时不会改变用户所在位置。
-void _revealTvAction(bool focused) {
-  if (!focused) return;
-  final node = FocusManager.instance.primaryFocus;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final context = node?.context;
-    if (context != null && context.mounted && node!.hasPrimaryFocus) {
-      Scrollable.ensureVisible(context, alignment: 0.5);
+/// 根据电影或当前剧集的观看进度推导主按钮文案，以及是否显示「从头播放」。
+_PlaybackCue _resolvePlaybackCue(
+  CatalogItem item, {
+  required String startMediaId,
+}) {
+  CatalogEpisode? currentEpisode;
+  if (item.kind == CatalogKind.series && item.episodes.isNotEmpty) {
+    for (final episode in item.episodes) {
+      if (episode.mediaId == item.playableMediaId) {
+        currentEpisode = episode;
+        break;
+      }
     }
-  });
+    currentEpisode ??= item.episodes.first;
+  }
+
+  final progressMs = currentEpisode != null && currentEpisode.progressMs > 0
+      ? currentEpisode.progressMs
+      : item.progressMs;
+  final durationMs = currentEpisode?.durationMs ?? item.durationMs;
+  final hasProgress = progressMs > 0;
+
+  if (hasProgress) {
+    final remainingMinutes = _remainingMinutes(
+      durationMs: durationMs,
+      progressMs: progressMs,
+    );
+    final label = remainingMinutes != null
+        ? '继续观看 · 剩 $remainingMinutes 分钟'
+        : '继续观看';
+    return _PlaybackCue(
+      primaryLabel: label,
+      showReplay: startMediaId.isNotEmpty,
+      startMediaId: startMediaId,
+    );
+  }
+
+  final label =
+      item.kind == CatalogKind.series &&
+          currentEpisode != null &&
+          currentEpisode.episodeNumber > 0
+      ? '播放第 ${currentEpisode.episodeNumber} 集'
+      : '播放';
+  return _PlaybackCue(
+    primaryLabel: label,
+    showReplay: false,
+    startMediaId: startMediaId,
+  );
+}
+
+int? _remainingMinutes({required int? durationMs, required int progressMs}) {
+  if (durationMs == null || durationMs <= progressMs) return null;
+  final remaining = durationMs - progressMs;
+  return (remaining / 60000).ceil().clamp(1, 9999);
+}
+
+/// 将电影毫秒时长格式化为自然的中文表达（如 2小时14分 / 45分钟）。
+String _formatHumanDuration(int? durationMs) {
+  if (durationMs == null || durationMs <= 0) return '';
+  final totalMinutes = (durationMs / 60000).round();
+  if (totalMinutes <= 0) return '1分钟';
+  final hours = totalMinutes ~/ 60;
+  final minutes = totalMinutes % 60;
+  if (hours == 0) return '$minutes分钟';
+  if (minutes == 0) return '$hours小时';
+  return '$hours小时$minutes分';
 }
 
 /// 电视剧优先从正片第一季开始，只有没有正片时才回退到特别篇。

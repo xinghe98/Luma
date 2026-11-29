@@ -69,12 +69,16 @@ class _AppShellState extends State<AppShell> {
           },
           child: Focus(
             autofocus: true,
+            // 仅用于承接壳层快捷键，不占用键盘 Tab 顺序。
+            skipTraversal: true,
             child: AdaptiveAppNavigation(
               selectedIndex: currentIndex,
               onSelect: (index) => navigationShell.goBranch(
                 index,
                 initialLocation: index == currentIndex,
               ),
+              onOpenSearch: () =>
+                  navigationShell.goBranch(AppDestination.search.index),
               content: navigationShell,
             ),
           ),

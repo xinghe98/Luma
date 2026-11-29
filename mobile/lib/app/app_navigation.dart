@@ -58,6 +58,25 @@ extension AppNavigation on BuildContext {
     );
   }
 
+  /// 按归属智能打开详情：电影或电视剧关联条目优先进入作品详情，其余回退至单条详情。
+  ///
+  /// 会从会话 [CatalogStore] 查找已缓存作品作为首帧数据，避免详情页白屏等待。
+  void openMediaOrCatalog(MediaItem item, {String? heroTag}) {
+    final catalogId = item.catalogItemId;
+    final isCatalogLibrary =
+        item.libraryKind == 'movies' || item.libraryKind == 'tv';
+    if (catalogId != null && catalogId.isNotEmpty && isCatalogLibrary) {
+      final cached = AppScope.of(this).catalog.findById(catalogId);
+      pushNamed<void>(
+        AppRoute.catalogDetail,
+        pathParameters: {'catalogId': catalogId},
+        extra: CatalogDetailRouteData(initialItem: cached),
+      );
+      return;
+    }
+    openMediaDetails(item, heroTag: heroTag);
+  }
+
   /// 打开图片预览；有来源标签时从当前缩略图原地放大并在关闭时缩回。
   /// [gallery] 提供同一来源顺序，生命周期归调用方；已删除图片不再进入详情。
   Future<void> openImagePreview(

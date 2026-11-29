@@ -1,9 +1,13 @@
+// 最近搜索历史组件：普通端展示分区标题与换行的历史胶囊；TV 端按需通过浮起菜单展开，
+// 避免历史记录占据十英尺页面的垂直焦点路径。与 LumaSection、LumaButton、LumaPill、LumaMenuButton 协作。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
-import '../../../shared/layout/section_header.dart';
+import '../../../shared/ui/luma_ui.dart';
 
+/// 展示最近提交过的搜索关键词，支持一键回填查询或清空全部记录。
 class RecentSearches extends StatelessWidget {
+  /// 创建最近搜索区域；[terms] 为空时自动收缩不占空间。
   const RecentSearches({
     super.key,
     required this.terms,
@@ -23,8 +27,9 @@ class RecentSearches extends StatelessWidget {
   Widget build(BuildContext context) {
     if (terms.isEmpty) return const SizedBox.shrink();
     if (television) {
-      return PopupMenuButton<int>(
+      return LumaMenuButton<int>(
         tooltip: '最近搜索',
+        television: true,
         onSelected: (index) {
           if (index == terms.length) {
             onClear();
@@ -32,22 +37,29 @@ class RecentSearches extends StatelessWidget {
             onSelect(terms[index]);
           }
         },
-        itemBuilder: (_) => [
+        items: [
           for (var index = 0; index < terms.length; index++)
-            PopupMenuItem(value: index, child: Text(terms[index])),
-          const PopupMenuDivider(),
-          PopupMenuItem(value: terms.length, child: const Text('清除搜索记录')),
+            LumaMenuItem<int>(
+              value: index,
+              label: terms[index],
+              icon: Icons.history_rounded,
+            ),
+          LumaMenuItem<int>(
+            value: terms.length,
+            label: '清除搜索记录',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+          ),
         ],
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.history_rounded),
-              SizedBox(width: 10),
-              Text('最近搜索'),
-              Icon(Icons.arrow_drop_down_rounded),
-            ],
+        builder: (context, openMenu) => Tooltip(
+          message: '最近搜索',
+          excludeFromSemantics: true,
+          child: LumaPill(
+            label: '最近搜索',
+            icon: Icons.history_rounded,
+            trailingIcon: Icons.arrow_drop_down_rounded,
+            focusBorderWidth: LumaTvLayout.focusStroke,
+            onTap: openMenu,
           ),
         ),
       );
@@ -56,22 +68,27 @@ class RecentSearches extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: LumaSpacing.lg),
-        SectionHeader(
+        LumaSection(
           title: '最近搜索',
-          action: TextButton(onPressed: onClear, child: const Text('清除')),
+          trailing: LumaButton(
+            label: '清空',
+            variant: LumaButtonVariant.ghost,
+            size: LumaButtonSize.small,
+            onPressed: onClear,
+          ),
         ),
         const SizedBox(height: LumaSpacing.xs),
         Wrap(
           spacing: LumaSpacing.xs,
-          children: terms
-              .map(
-                (term) => ActionChip(
-                  label: Text(term),
-                  avatar: const Icon(Icons.history_rounded, size: 16),
-                  onPressed: () => onSelect(term),
-                ),
-              )
-              .toList(),
+          runSpacing: LumaSpacing.xxs,
+          children: [
+            for (final term in terms)
+              LumaPill(
+                label: term,
+                icon: Icons.history_rounded,
+                onTap: () => onSelect(term),
+              ),
+          ],
         ),
       ],
     );

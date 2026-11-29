@@ -64,9 +64,12 @@ class CatalogCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final surfaces = context.lumaSurfaces;
     final subtitle = item.kind == CatalogKind.series
-        ? '${item.episodeCount} 集 · 已看 ${item.completedCount} 集'
+        ? [
+            '${item.episodeCount} 集',
+            if (item.completedCount > 0) '已看 ${item.completedCount} 集',
+          ].join(' · ')
         : [
             if (item.year != null) '${item.year}',
             if (item.completed) '已看完',
@@ -82,59 +85,66 @@ class CatalogCard extends StatelessWidget {
                 1,
                 640,
               );
-              final artwork = ClipRRect(
-                borderRadius: BorderRadius.circular(LumaRadii.cover),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: AuthenticatedMediaImage(
-                    path: item.posterUrl,
-                    cacheWidth: cacheWidth,
-                    fallback: ColoredBox(
-                      color: scheme.surfaceContainerHigh,
-                      child: Icon(
-                        item.kind == CatalogKind.movie
-                            ? Icons.movie_outlined
-                            : Icons.tv_outlined,
-                        size: LumaIconSize.emptyState,
-                        color: scheme.onSurfaceVariant,
-                      ),
+              final isTv = focusId != null;
+              final coverRadius = BorderRadius.circular(LumaRadii.poster);
+              // TV 由 TvArtworkFocus 统一裁剪；普通端带 Hero 时仅裁剪海报与进度条底角，避免嵌套 ClipRRect。
+              final clipArtworkForHero = !isTv && heroTag != null;
+              final artworkContent = Material(
+                type: MaterialType.transparency,
+                child: AuthenticatedMediaImage(
+                  path: item.posterUrl,
+                  cacheWidth: cacheWidth,
+                  fallback: ColoredBox(
+                    color: surfaces.sunken,
+                    child: Icon(
+                      item.kind == CatalogKind.movie
+                          ? Icons.movie_outlined
+                          : Icons.tv_outlined,
+                      size: LumaIconSize.emptyState,
+                      color: surfaces.muted,
                     ),
                   ),
                 ),
               );
-              final poster = ClipRRect(
-                borderRadius: BorderRadius.circular(LumaRadii.cover),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (heroTag == null)
-                      artwork
-                    else
-                      Hero(
-                        tag: heroTag!,
-                        createRectTween: straightRectTween,
-                        flightShuttleBuilder: preserveSourceHeroFlight,
-                        child: artwork,
-                      ),
-                    if (item.progress > 0 && !item.completed)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: CoverProgressBar(progress: item.progress),
-                      ),
-                  ],
-                ),
+              final artwork = clipArtworkForHero
+                  ? ClipRRect(borderRadius: coverRadius, child: artworkContent)
+                  : artworkContent;
+              final poster = Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (heroTag == null)
+                    artwork
+                  else
+                    Hero(
+                      tag: heroTag!,
+                      createRectTween: straightRectTween,
+                      flightShuttleBuilder: preserveSourceHeroFlight,
+                      child: artwork,
+                    ),
+                  if (item.progress > 0 && !item.completed)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: clipArtworkForHero
+                          ? ClipRRect(
+                              borderRadius: const BorderRadius.vertical(
+                                bottom: Radius.circular(LumaRadii.poster),
+                              ),
+                              child: CoverProgressBar(progress: item.progress),
+                            )
+                          : CoverProgressBar(progress: item.progress),
+                    ),
+                ],
               );
-              if (focusId == null) {
-                return LumaCoverLift(
-                  borderRadius: BorderRadius.circular(LumaRadii.cover),
-                  child: poster,
-                );
+              if (isTv) {
+                return TvArtworkFocus(borderRadius: coverRadius, child: poster);
               }
-              return TvArtworkFocus(
-                borderRadius: BorderRadius.circular(LumaRadii.cover),
-                child: poster,
+              return LumaCoverLift(
+                borderRadius: coverRadius,
+                child: clipArtworkForHero
+                    ? poster
+                    : ClipRRect(borderRadius: coverRadius, child: poster),
               );
             },
           ),
@@ -144,29 +154,27 @@ class CatalogCard extends StatelessWidget {
           item.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall,
+          style: Theme.of(
+            context,
+          ).textTheme.titleSmall?.copyWith(color: surfaces.ink),
         ),
         const SizedBox(height: LumaSpacing.xxs),
         Text(
-          subtitle.isEmpty
-              ? (focusId != null
-                    ? ''
-                    : (item.kind == CatalogKind.movie ? '电影' : '剧集'))
-              : subtitle,
+          subtitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ).textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
       ],
     );
     // TV 路径：封面自己画焦点，语义与激活行为仍由表面提供。
     if (focusId != null) {
       return LumaFocusableSurface(
-        label: '${item.title}，$subtitle',
+        label: subtitle.isEmpty ? item.title : '${item.title}，$subtitle',
         onActivate: onTap,
-        borderRadius: BorderRadius.circular(LumaRadii.cover),
+        borderRadius: BorderRadius.circular(LumaRadii.poster),
         focusId: focusId,
         autofocus: autofocus,
         onFocusChange: onFocusChange,
@@ -176,9 +184,9 @@ class CatalogCard extends StatelessWidget {
       );
     }
     return LumaFocusableSurface(
-      label: '${item.title}，$subtitle',
+      label: subtitle.isEmpty ? item.title : '${item.title}，$subtitle',
       onActivate: onTap,
-      borderRadius: BorderRadius.circular(LumaRadii.cover),
+      borderRadius: BorderRadius.circular(LumaRadii.poster),
       paintHoverFill: false,
       child: content,
     );

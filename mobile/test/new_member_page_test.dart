@@ -1,19 +1,27 @@
 // 新成员页面测试覆盖幂等创建和部分授权失败后的恢复重试。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:luma/core/theme.dart';
 import 'package:luma/data/models/api_access.dart';
 import 'package:luma/data/models/api_source.dart';
 import 'package:luma/data/repositories/access_repository.dart';
 import 'package:luma/data/repositories/source_repository.dart';
 import 'package:luma/features/settings/access/new_member_page.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
+  Finder fieldByLabel(String label) => find.descendant(
+    of: find.widgetWithText(LumaTextField, label),
+    matching: find.byType(TextField),
+  );
+
   testWidgets('partial grants retry without recreating the member', (
     tester,
   ) async {
     final access = _RecoverableAccessRepository();
     await tester.pumpWidget(
       MaterialApp(
+        theme: LumaTheme.light(),
         home: NewMemberPage(
           access: access,
           sources: const _MemberSourceRepository(),
@@ -22,20 +30,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, '成员名称'), 'Alice');
-    await tester.enterText(find.widgetWithText(TextField, '用户名'), 'alice');
-    await tester.enterText(
-      find.widgetWithText(TextField, '初始密码'),
-      'password-123',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, '确认密码'),
-      'password-123',
-    );
+    await tester.enterText(fieldByLabel('成员名称'), 'Alice');
+    await tester.enterText(fieldByLabel('用户名'), 'alice');
+    await tester.enterText(fieldByLabel('初始密码'), 'password-123');
+    await tester.enterText(fieldByLabel('确认密码'), 'password-123');
+    await tester.ensureVisible(find.text('家庭影片'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('家庭影片'));
+    await tester.ensureVisible(find.text('共享照片'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('共享照片'));
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pump();
+    await tester.ensureVisible(find.text('创建成员'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('创建成员'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -46,6 +52,8 @@ void main() {
     expect(find.text('继续授权'), findsOneWidget);
     expect(find.textContaining('仍有 1 个媒体源未授权'), findsOneWidget);
 
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -160));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('继续授权'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

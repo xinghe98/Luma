@@ -1,16 +1,20 @@
-// 图片预览顶栏 chrome：详情/缩放/删除/关闭动作排，普通端与 TV 两种形态。
-// 由 ImagePreviewDialog 组合；删除进行中通过 [deleteInProgress] 展示进度并禁用入口。
+// 图片预览顶栏控制层：承载详情、收藏、缩放、删除与关闭动作，区分普通端与 TV 两种形态。
+// 由 ImagePreviewDialog 组合；统一采用 LumaIconButton、LumaButton 与 LumaBanner，
+// 在暗色放映底布上保持清晰对比与不小于 48dp 的触控热区。
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
+import '../../../shared/ui/luma_ui.dart';
 
-/// 预览顶栏：普通端为顶部渐变一排图标按钮，TV 为底部圆角工具条。
-/// [onDelete] 为 null 时删除按钮禁用；[deleteInProgress] 用进度圈占位保持宽度。
+/// 预览控制条：普通端为顶部暗色圆形按钮排，TV 为底部圆角遥控工具条。
+/// [onDelete] 为 null 时删除按钮禁用；[deleteInProgress] 以进度环占位保持宽度稳定。
 class ImagePreviewChrome extends StatelessWidget {
   const ImagePreviewChrome({
     super.key,
     required this.onDetails,
     required this.onClose,
+    this.isFavorite = false,
+    this.onFavorite,
     this.onDelete,
     this.deleteInProgress = false,
     this.deleteError,
@@ -24,16 +28,22 @@ class ImagePreviewChrome extends StatelessWidget {
   final VoidCallback? onDetails;
   final VoidCallback? onClose;
 
+  /// 当前照片是否已收藏；仅在 [onFavorite] 非空时用于切换图标与提示文案。
+  final bool isFavorite;
+
+  /// 可选快捷收藏回调；空间足够（>= 360dp）时在顶栏展示收藏圆钮。
+  final VoidCallback? onFavorite;
+
   /// 删除入口；null 表示当前不可用（删除进行中或单图降级）。
   final VoidCallback? onDelete;
 
   /// 删除请求进行中：替换图标为进度指示，保持按钮宽度稳定。
   final bool deleteInProgress;
 
-  /// 当前图片删除失败的原因，保留在预览内直到再次尝试。
+  /// 当前照片删除失败的原因，保留在预览内直到再次尝试。
   final String? deleteError;
 
-  /// TV：放大/缩小/还原与详情、关闭都成为可见可聚焦动作，首按钮持焦点。
+  /// TV：放大/缩小/还原与详情、关闭均为带文字的可聚焦大按钮，首按钮持焦点。
   final bool television;
   final VoidCallback? zoomIn;
   final VoidCallback? zoomOut;
@@ -42,61 +52,48 @@ class ImagePreviewChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final error = deleteError;
-    final controls = _controls(context);
-    if (error == null) return controls;
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        controls,
-        Material(
-          color: colors.errorContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(LumaSpacing.sm),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                '$error\n可再次点击删除重试。',
-                style: TextStyle(color: colors.onErrorContainer),
+    final baseTheme = Theme.of(context);
+    // 预览画布恒为暗色 playerInk，强制在暗色表面令牌下渲染控制条以保证跨主题高对比度。
+    final viewerTheme = baseTheme.brightness == Brightness.dark
+        ? baseTheme
+        : LumaTheme.dark().copyWith(
+            textTheme: baseTheme.textTheme,
+            platform: baseTheme.platform,
+          );
+    return Theme(
+      data: viewerTheme,
+      child: Builder(
+        builder: (viewerContext) {
+          final error = deleteError;
+          final controls = _controls(viewerContext);
+          if (error == null) return controls;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              controls,
+              LumaBanner(
+                tone: LumaBannerTone.error,
+                title: error,
+                message: '可再次点击删除重试。',
+                margin: const EdgeInsets.symmetric(
+                  horizontal: LumaSpacing.md,
+                  vertical: LumaSpacing.xs,
+                ),
               ),
-            ),
-          ),
-        ),
-      ],
+            ],
+          );
+        },
+      ),
     );
   }
 
   Widget _controls(BuildContext context) {
     final extras = context.luma;
-    var chromeStyle = IconButton.styleFrom(
-      backgroundColor: extras.badgeScrim,
-      foregroundColor: extras.onPlayerInk,
-    );
-    if (television) {
-      // TV 控件最小 56dp，保证观看距离可点中。
-      chromeStyle = chromeStyle.copyWith(
-        minimumSize: const WidgetStatePropertyAll(
-          Size(LumaTvLayout.controlMinHeight, LumaTvLayout.controlMinHeight),
-        ),
-      );
-    }
     final theme = Theme.of(context);
-    final detailsButton = IconButton.filledTonal(
-      tooltip: '详情',
-      style: chromeStyle,
-      onPressed: onDetails,
-      icon: const Icon(Icons.info_outline_rounded),
-    );
-    final closeButton = IconButton.filledTonal(
-      tooltip: '关闭',
-      style: chromeStyle,
-      onPressed: onClose,
-      icon: const Icon(Icons.close_rounded),
-    );
+
     if (!television) {
-      // 普通端顶栏：底部遮罩反转为顶部渐变，缩放与详情、关闭同一排。
+      // 普通端顶栏：暗色渐变托底，圆形半透明按钮按宽度自适配，保证每颗热区 >= 48dp。
       return DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -112,40 +109,69 @@ class ImagePreviewChrome extends StatelessWidget {
             builder: (context, constraints) {
               final available = constraints.maxWidth;
               final horizontalInset = available >= 320 ? LumaSpacing.xs : 0.0;
-              final gap = available - horizontalInset * 2 >= 304
+              final showFavorite = onFavorite != null && available >= 360;
+              final gap = available - horizontalInset * 2 >=
+                      (showFavorite ? 360 : 304)
                   ? LumaSpacing.xs
                   : 0.0;
+
               final row = Row(
                 mainAxisAlignment: available < 288
                     ? MainAxisAlignment.spaceBetween
                     : MainAxisAlignment.start,
                 children: [
-                  detailsButton,
+                  _viewerIconButton(
+                    icon: Icons.info_outline_rounded,
+                    tooltip: '详情',
+                    extras: extras,
+                    onPressed: onDetails,
+                  ),
+                  if (showFavorite) ...[
+                    if (gap > 0) SizedBox(width: gap),
+                    _viewerIconButton(
+                      icon: isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      tooltip: isFavorite ? '取消收藏' : '收藏',
+                      extras: extras,
+                      selected: isFavorite,
+                      iconColor: isFavorite
+                          ? context.lumaSurfaces.accent
+                          : extras.onPlayerInk,
+                      onPressed: onFavorite,
+                    ),
+                  ],
                   if (available >= 288) const Spacer(),
-                  IconButton.filledTonal(
+                  _viewerIconButton(
+                    icon: Icons.zoom_in_rounded,
                     tooltip: '放大',
-                    style: chromeStyle,
+                    extras: extras,
                     onPressed: zoomIn,
-                    icon: const Icon(Icons.zoom_in_rounded),
                   ),
-                  IconButton.filledTonal(
+                  _viewerIconButton(
+                    icon: Icons.zoom_out_rounded,
                     tooltip: '缩小',
-                    style: chromeStyle,
+                    extras: extras,
                     onPressed: zoomOut,
-                    icon: const Icon(Icons.zoom_out_rounded),
                   ),
-                  IconButton.filledTonal(
+                  _viewerIconButton(
+                    icon: Icons.fit_screen_rounded,
                     tooltip: '还原',
-                    style: chromeStyle,
+                    extras: extras,
                     onPressed: onReset,
-                    icon: const Icon(Icons.fit_screen_rounded),
                   ),
                   if (gap > 0) SizedBox(width: gap),
-                  _deleteButton(theme, chromeStyle),
+                  _deleteButton(theme, extras),
                   if (gap > 0) SizedBox(width: gap),
-                  closeButton,
+                  _viewerIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: '关闭',
+                    extras: extras,
+                    onPressed: onClose,
+                  ),
                 ],
               );
+
               return Padding(
                 padding: EdgeInsets.fromLTRB(
                   horizontalInset,
@@ -166,13 +192,17 @@ class ImagePreviewChrome extends StatelessWidget {
         ),
       );
     }
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: extras.badgeScrim,
-        borderRadius: BorderRadius.circular(LumaRadii.medium),
+        borderRadius: BorderRadius.circular(LumaRadii.large),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(
+          horizontal: LumaSpacing.xs,
+          vertical: LumaSpacing.xxs,
+        ),
         child: Row(
           children: [
             _TvPreviewAction(
@@ -202,7 +232,8 @@ class ImagePreviewChrome extends StatelessWidget {
               onPressed: onDetails,
             ),
             const Spacer(),
-            _tvDeleteButton(theme),
+            _tvDeleteButton(),
+            const SizedBox(width: LumaSpacing.xs),
             _TvPreviewAction(
               tooltip: '关闭',
               label: '关闭',
@@ -215,45 +246,88 @@ class ImagePreviewChrome extends StatelessWidget {
     );
   }
 
-  /// 普通端删除按钮：进行中用进度圈占位并保持原宽，禁用态置灰。
-  Widget _deleteButton(ThemeData theme, ButtonStyle chromeStyle) {
-    return IconButton.filledTonal(
-      tooltip: '删除图片',
-      style: chromeStyle,
-      onPressed: onDelete,
-      icon: deleteInProgress
-          ? SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: theme.colorScheme.error,
+  Widget _viewerIconButton({
+    required IconData icon,
+    required String tooltip,
+    required LumaExtras extras,
+    required VoidCallback? onPressed,
+    bool selected = false,
+    Color? iconColor,
+  }) {
+    return LumaIconButton(
+      icon: icon,
+      tooltip: tooltip,
+      variant: LumaIconButtonVariant.ghost,
+      size: 40,
+      selected: selected,
+      backgroundColor: extras.badgeScrim,
+      iconColor: iconColor ?? extras.onPlayerInk,
+      onPressed: onPressed,
+    );
+  }
+
+  /// 普通端删除按钮：进行中以进度环占位保持 48×48 热区与圆底外观一致。
+  Widget _deleteButton(ThemeData theme, LumaExtras extras) {
+    if (deleteInProgress) {
+      return Tooltip(
+        message: '删除图片',
+        child: Semantics(
+          button: true,
+          enabled: false,
+          label: '正在删除图片',
+          child: SizedBox.square(
+            dimension: LumaLayout.minTapTarget,
+            child: Center(
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: extras.badgeScrim,
+                ),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
               ),
-            )
-          : Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error),
+            ),
+          ),
+        ),
+      );
+    }
+    return LumaIconButton(
+      icon: Icons.delete_outline_rounded,
+      tooltip: '删除图片',
+      variant: LumaIconButtonVariant.ghost,
+      size: 40,
+      backgroundColor: extras.badgeScrim,
+      iconColor: theme.colorScheme.error,
+      onPressed: onDelete,
     );
   }
 
   /// TV 删除动作：带文字的可聚焦大按钮，与工具栏其余动作同规格。
-  Widget _tvDeleteButton(ThemeData theme) {
+  Widget _tvDeleteButton() {
     return Tooltip(
       message: '删除图片',
-      child: TextButton.icon(
-        onPressed: onDelete,
-        icon: deleteInProgress
-            ? SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: theme.colorScheme.error,
-                ),
-              )
-            : Icon(
-                Icons.delete_outline_rounded,
-                color: theme.colorScheme.error,
-              ),
-        label: Text(
-          deleteInProgress ? '删除中' : '删除',
-          style: TextStyle(color: theme.colorScheme.error),
+      excludeFromSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: LumaTvLayout.controlMinHeight,
+        ),
+        child: LumaButton(
+          label: deleteInProgress ? '删除中' : '删除',
+          icon: Icons.delete_outline_rounded,
+          variant: LumaButtonVariant.destructive,
+          size: LumaButtonSize.large,
+          loading: deleteInProgress,
+          focusBorderWidth: LumaTvLayout.focusStroke,
+          onPressed: onDelete,
         ),
       ),
     );
@@ -280,12 +354,21 @@ class _TvPreviewAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: TextButton.icon(
-      focusNode: focusNode,
-      autofocus: autofocus,
-      onPressed: onPressed,
-      icon: Icon(icon),
-      label: Text(label),
+    excludeFromSemantics: true,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: LumaTvLayout.controlMinHeight,
+      ),
+      child: LumaButton(
+        label: label,
+        icon: icon,
+        variant: LumaButtonVariant.ghost,
+        size: LumaButtonSize.large,
+        focusNode: focusNode,
+        autofocus: autofocus,
+        focusBorderWidth: LumaTvLayout.focusStroke,
+        onPressed: onPressed,
+      ),
     ),
   );
 }

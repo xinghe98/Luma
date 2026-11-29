@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma/app/app_dependencies.dart';
+import 'package:luma/app/app_device_profile.dart';
 import 'package:luma/app/app_scope.dart';
 import 'package:luma/core/theme.dart';
 import 'package:luma/data/fixtures/media_fixtures.dart';
@@ -17,6 +18,7 @@ import 'package:luma/data/models/media_types.dart';
 import 'package:luma/features/details/dialogs/image_preview_dialog.dart';
 import 'package:luma/features/details/widgets/image_preview_navigation.dart';
 import 'package:luma/shared/media/image_gallery_controller.dart';
+import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
   List<MediaItem> galleryItems({int count = 3}) => buildMediaFixtures()
@@ -93,8 +95,8 @@ void main() {
   /// 找出预览工具栏「删除图片」按钮（tooltip 同时挂在 IconButton 上）。
   Finder deleteButton() => find.byTooltip('删除图片');
 
-  /// 确认对话框里的「永久删除」按钮。
-  Finder confirmDeleteButton() => find.widgetWithText(FilledButton, '永久删除');
+  /// 确认弹层里的「永久删除」按钮。
+  Finder confirmDeleteButton() => find.text('永久删除');
 
   ImageGalleryController galleryOf(
     List<MediaItem> items, {
@@ -127,10 +129,10 @@ void main() {
     expect(gallery.currentIndex, 2);
     expect(find.text('第 3 张'), findsOneWidget);
     // 已是最后一张，下一张按钮禁用且不回绕。
-    final nextButton = tester.widget<IconButton>(
+    final nextButton = tester.widget<LumaIconButton>(
       find.ancestor(
         of: find.byTooltip('下一张'),
-        matching: find.byType(IconButton),
+        matching: find.byType(LumaIconButton),
       ),
     );
     expect(nextButton.onPressed, isNull);
@@ -304,7 +306,7 @@ void main() {
     expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
   });
 
-  testWidgets('画廊模式下详情动作回传 openDetails 并指向当前图', (tester) async {
+  testWidgets('普通端画廊点击详情就地弹出信息面板，关闭后仍留在当前照片', (tester) async {
     final items = galleryItems();
     final gallery = galleryOf(items);
     addTearDown(gallery.dispose);
@@ -317,8 +319,44 @@ void main() {
 
     await tester.tap(find.byTooltip('详情'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('image-info-sheet')), findsOneWidget);
+    expect(find.text(items[2].title), findsOneWidget);
+    expect(result.isCompleted, isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('image-info-sheet')), findsNothing);
+    expect(find.byType(ImagePreviewDialog), findsOneWidget);
+    expect(gallery.currentItem!.id, items[2].id);
+  });
+
+  testWidgets('TV 画廊点击详情关闭预览并回传 openDetails 指向当前图', (tester) async {
+    final items = galleryItems();
+    final gallery = galleryOf(items);
+    final dependencies = AppDependencies(
+      mediaRepository: MockMediaRepository(),
+      connectionService: MockConnectionService(),
+      deviceProfile: AppDeviceProfile.television,
+    );
+    addTearDown(gallery.dispose);
+    addTearDown(dependencies.dispose);
+    final result = Completer<ImagePreviewAction?>();
+    await openGallery(
+      tester,
+      items,
+      gallery,
+      surface: const Size(1280, 720),
+      dependencies: dependencies,
+      result: result,
+    );
+
+    await tester.tap(find.byTooltip('下一张'));
+    await tester.pump();
+    expect(gallery.currentItem!.id, items[2].id);
+
+    await tester.tap(find.byTooltip('详情'));
+    await tester.pumpAndSettle();
     expect(await result.future, ImagePreviewAction.openDetails);
-    // 调用方随后读取 gallery.currentItem，应得到切换后的图片。
     expect(gallery.currentItem!.id, items[2].id);
   });
 
@@ -384,7 +422,7 @@ void main() {
           for (final label in ['上一张', '下一张', '关闭']) {
             final button = find.ancestor(
               of: find.byTooltip(label),
-              matching: find.byType(IconButton),
+              matching: find.byType(LumaIconButton),
             );
             final rect = tester.getRect(button);
             expect(rect.left, greaterThanOrEqualTo(0));
@@ -556,7 +594,7 @@ void main() {
 
       final button = find.ancestor(
         of: deleteButton(),
-        matching: find.byType(IconButton),
+        matching: find.byType(LumaIconButton),
       );
       final rect = tester.getRect(button);
       expect(rect.right, lessThanOrEqualTo(1280));
@@ -583,7 +621,7 @@ void main() {
       for (final label in ['详情', '放大', '缩小', '还原', '删除图片', '关闭']) {
         final button = find.ancestor(
           of: find.byTooltip(label),
-          matching: find.byType(IconButton),
+          matching: find.byType(LumaIconButton),
         );
         final rect = tester.getRect(button);
         expect(rect.left, greaterThanOrEqualTo(0));
