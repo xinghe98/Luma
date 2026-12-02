@@ -429,6 +429,177 @@ void main() {
       settings.resetConnection();
       await tester.pump(const Duration(milliseconds: 60));
     });
+
+    for (final (label, size, dark) in [
+      ('手机浅色 390×844', const Size(390, 844), false),
+      ('宽屏深色 1280×800', const Size(1280, 800), true),
+    ]) {
+      testWidgets('HomeTopBar 在$label下顶距与搜索钮几何对齐 LumaTopBar.large', (
+        tester,
+      ) async {
+        _setViewport(tester, size);
+        final dependencies = AppDependencies(
+          mediaRepository: _MemoryMediaRepository(items: const []),
+          connectionService: MockConnectionService(),
+        );
+        addTearDown(dependencies.dispose);
+
+        final inset = LumaPageMetrics.sideInset(size.width);
+
+        // 1) 无副文案态：顶距为 LumaLayout.pagePaddingTop，搜索钮与问候行垂直中线齐平。
+        await tester.pumpWidget(
+          _wrapApp(
+            dependencies,
+            Scaffold(
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HomeTopBar(
+                    now: DateTime(2026, 8, 1, 9, 30),
+                    onOpenSearch: () {},
+                    onScrollToTop: () {},
+                  ),
+                ],
+              ),
+            ),
+            dark: dark,
+          ),
+        );
+        await tester.pump();
+
+        final topBarPadding = tester.widget<Padding>(
+          find
+              .descendant(
+                of: find.byType(HomeTopBar),
+                matching: find.byType(Padding),
+              )
+              .first,
+        );
+        expect(
+          topBarPadding.padding,
+          EdgeInsets.fromLTRB(
+            inset,
+            LumaLayout.pagePaddingTop,
+            inset,
+            LumaSpacing.sm,
+          ),
+        );
+
+        final topBarRect = tester.getRect(find.byType(HomeTopBar));
+        final greetingRowRect = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(HomeTopBar),
+                matching: find.byType(Row),
+              )
+              .first,
+        );
+        final homeSearchRect = tester.getRect(find.byTooltip('搜索'));
+
+        expect(
+          greetingRowRect.top - topBarRect.top,
+          closeTo(LumaLayout.pagePaddingTop, 0.5),
+        );
+        expect(
+          homeSearchRect.top - topBarRect.top,
+          closeTo(LumaLayout.pagePaddingTop, 0.5),
+        );
+        expect(homeSearchRect.right, closeTo(size.width - inset, 0.5));
+        expect(
+          (homeSearchRect.center.dy - greetingRowRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (homeSearchRect.center.dy - tester.getCenter(find.text('早上好')).dy)
+              .abs(),
+          lessThanOrEqualTo(1.0),
+        );
+
+        // 2) 同视口对照 LumaTopBar.large，确认右侧搜索钮顶/右/中线完全一致。
+        await tester.pumpWidget(
+          _wrapApp(
+            dependencies,
+            Scaffold(
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LumaTopBar.large(
+                    title: '影视',
+                    actions: [
+                      LumaIconButton(
+                        icon: Icons.search_rounded,
+                        tooltip: '搜索',
+                        variant: LumaIconButtonVariant.surface,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            dark: dark,
+          ),
+        );
+        await tester.pump();
+
+        final largeSearchRect = tester.getRect(find.byTooltip('搜索'));
+        expect(
+          (homeSearchRect.top - largeSearchRect.top).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(
+          (homeSearchRect.right - largeSearchRect.right).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(
+          (homeSearchRect.center.dy - largeSearchRect.center.dy).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+
+        // 3) 带服务器副文案态：顶距保持 12dp，搜索钮右边界与整行垂直中线仍对齐。
+        dependencies.session.connect(_serverProfile(name: '家庭影院'));
+        await tester.pumpWidget(
+          _wrapApp(
+            dependencies,
+            Scaffold(
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HomeTopBar(
+                    now: DateTime(2026, 8, 1, 9, 30),
+                    onOpenSearch: () {},
+                    onScrollToTop: () {},
+                  ),
+                ],
+              ),
+            ),
+            dark: dark,
+          ),
+        );
+        await tester.pump();
+
+        final subtitleBarRect = tester.getRect(find.byType(HomeTopBar));
+        final subtitleRowRect = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(HomeTopBar),
+                matching: find.byType(Row),
+              )
+              .first,
+        );
+        final subtitleSearchRect = tester.getRect(find.byTooltip('搜索'));
+        expect(
+          subtitleRowRect.top - subtitleBarRect.top,
+          closeTo(LumaLayout.pagePaddingTop, 0.5),
+        );
+        expect(subtitleSearchRect.right, closeTo(size.width - inset, 0.5));
+        expect(
+          (subtitleSearchRect.center.dy - subtitleRowRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('继续观看：手机不吞项、宽屏右栏与主打卡操作', () {

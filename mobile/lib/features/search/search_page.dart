@@ -2,6 +2,7 @@
 // 普通端采用无顶栏 LumaPage 骨架、居中胶囊搜索栏与目录+媒体并行分组结果；
 // TV 端保持 TvTextFieldGate、TvFocusCollection 与单组媒体结果网格不变。
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -306,28 +307,67 @@ class _SearchPageState extends State<SearchPage>
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(top: LumaSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildStandardSearchHeader(controller, returnScope),
-                SearchFilters(
-                  type: controller.type,
-                  scope: controller.scope,
-                  tagId: controller.tagId,
-                  tags: controller.tags,
-                  isTagSuppressingCatalog: controller.isTagSuppressingCatalog,
-                  onType: controller.setType,
-                  onScope: controller.setScope,
-                  onTag: controller.toggleTag,
-                ),
-                if (controller.showRecentSearches)
-                  RecentSearches(
-                    terms: controller.recent,
-                    onSelect: _selectRecent,
-                    onClear: controller.clearRecent,
-                  ),
-              ],
+            padding: const EdgeInsets.only(top: LumaLayout.pagePaddingTop),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide =
+                    constraints.maxWidth >=
+                    LumaLayout.navigationRailBreakpoint -
+                        LumaLayout.pagePaddingWideH * 2;
+                final filtersAndRecent = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SearchFilters(
+                      type: controller.type,
+                      scope: controller.scope,
+                      tagId: controller.tagId,
+                      tags: controller.tags,
+                      isTagSuppressingCatalog:
+                          controller.isTagSuppressingCatalog,
+                      onType: controller.setType,
+                      onScope: controller.setScope,
+                      onTag: controller.toggleTag,
+                    ),
+                    if (controller.showRecentSearches)
+                      RecentSearches(
+                        terms: controller.recent,
+                        onSelect: _selectRecent,
+                        onClear: controller.clearRecent,
+                      ),
+                  ],
+                );
+                Widget belowHeader = filtersAndRecent;
+                if (wide) {
+                  // 宽屏下让筛选条与最近搜索与上方居中搜索胶囊左右基准对齐。
+                  final sideReserved = returnScope != null
+                      ? (LumaLayout.minTapTarget + LumaSpacing.sm) * 2
+                      : 0.0;
+                  final alignedWidth = math.min(
+                    _searchBarMaxWidth,
+                    math.max(0.0, constraints.maxWidth - sideReserved),
+                  );
+                  belowHeader = Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: alignedWidth),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: filtersAndRecent,
+                      ),
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildStandardSearchHeader(
+                      controller,
+                      returnScope,
+                      wide: wide,
+                    ),
+                    belowHeader,
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -339,8 +379,9 @@ class _SearchPageState extends State<SearchPage>
   /// 普通端顶部搜索行：宽屏将 52dp 胶囊输入居中限宽 720dp，手机铺满可用宽度并保留返回按钮。
   Widget _buildStandardSearchHeader(
     feature.SearchController controller,
-    SearchReturnScope? returnScope,
-  ) {
+    SearchReturnScope? returnScope, {
+    required bool wide,
+  }) {
     final input = SearchInput(
       textController: _text,
       focusNode: _searchFocus,
@@ -351,54 +392,45 @@ class _SearchPageState extends State<SearchPage>
       onClear: _clearQuery,
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide =
-            constraints.maxWidth >=
-            LumaLayout.navigationRailBreakpoint -
-                LumaLayout.pagePaddingWideH * 2;
-        if (returnScope == null) {
-          return Center(
+    if (returnScope == null) {
+      if (!wide) return input;
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _searchBarMaxWidth),
+          child: input,
+        ),
+      );
+    }
+    final backButton = LumaIconButton(
+      icon: Icons.arrow_back_rounded,
+      variant: LumaIconButtonVariant.surface,
+      tooltip: '返回',
+      onPressed: returnScope.close,
+    );
+    if (!wide) {
+      return Row(
+        children: [
+          backButton,
+          const SizedBox(width: LumaSpacing.xs),
+          Expanded(child: input),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        backButton,
+        const SizedBox(width: LumaSpacing.sm),
+        Expanded(
+          child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: _searchBarMaxWidth),
               child: input,
             ),
-          );
-        }
-        final backButton = LumaIconButton(
-          icon: Icons.arrow_back_rounded,
-          variant: LumaIconButtonVariant.surface,
-          tooltip: '返回',
-          onPressed: returnScope.close,
-        );
-        if (!wide) {
-          return Row(
-            children: [
-              backButton,
-              const SizedBox(width: LumaSpacing.xs),
-              Expanded(child: input),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            backButton,
-            const SizedBox(width: LumaSpacing.sm),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: _searchBarMaxWidth,
-                  ),
-                  child: input,
-                ),
-              ),
-            ),
-            // 右侧对称占位，使宽屏下搜索胶囊与内容画布保持视觉居中。
-            const SizedBox(width: LumaLayout.minTapTarget + LumaSpacing.sm),
-          ],
-        );
-      },
+          ),
+        ),
+        // 右侧对称占位，使宽屏下搜索胶囊与内容画布保持视觉居中。
+        const SizedBox(width: LumaLayout.minTapTarget + LumaSpacing.sm),
+      ],
     );
   }
 

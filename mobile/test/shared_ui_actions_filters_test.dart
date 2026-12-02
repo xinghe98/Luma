@@ -794,6 +794,59 @@ void main() {
       expect(settledShadow, findsOneWidget);
     });
 
+    testWidgets('视觉轨道保持 44dp 高度居中于 48dp 触控区，与 44dp 圆形按钮视觉齐平', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          theme: LumaTheme.light(),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                LumaSegmented<String>(
+                  key: const ValueKey('seg-height-check'),
+                  value: 'all',
+                  options: const [
+                    LumaSegmentOption(value: 'all', label: '全部'),
+                    LumaSegmentOption(value: 'movie', label: '电影'),
+                  ],
+                  onChanged: (_) {},
+                ),
+                const SizedBox(width: LumaSpacing.sm),
+                LumaIconButton(
+                  key: const ValueKey('btn-height-check'),
+                  icon: Icons.search_rounded,
+                  tooltip: '搜索',
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final segRect = tester.getRect(
+        find.byKey(const ValueKey('seg-height-check')),
+      );
+      final trackRect = tester.getRect(
+        find.byKey(const ValueKey('luma-segmented-track')),
+      );
+      final circleRect = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('btn-height-check')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      expect(segRect.height, closeTo(LumaLayout.minTapTarget, 0.5));
+      expect(trackRect.height, closeTo(LumaLayout.buttonHeight, 0.5));
+      expect(trackRect.top, closeTo(circleRect.top, 0.5));
+      expect(trackRect.bottom, closeTo(circleRect.bottom, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('支持键盘 Tab 焦点切换与 Enter/Space 激活，并暴露独立选中语义', (
       tester,
     ) async {

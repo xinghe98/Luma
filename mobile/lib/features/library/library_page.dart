@@ -1,6 +1,6 @@
 // 固定类型媒体库页：承载底部「照片」分支与「个人视频」独立页，负责分页控制、筛选排序、
-// 照片多选批量删除与全屏画廊会话衔接。普通端采用 LumaTopBar + 贴顶筛选栏 + 悬浮选择条，
-// TV 端保持 TvLibraryHeader、规则网格与遥控器焦点集合不变。
+// 照片多选批量删除与全屏画廊会话衔接。普通端照片页将分段与排序整合进 LumaTopBar.large，
+// 个人视频页保留返回顶栏与独立筛选栏，TV 端保持 TvLibraryHeader、规则网格与遥控器焦点集合不变。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -429,17 +429,19 @@ class _LibraryPageState extends State<LibraryPage>
                 child: scrollView,
               ),
             );
-            final filterBar = Padding(
+            final contentWidth = LumaPageMetrics.contentWidth(
+              availableWidth,
+              maxWidth: LumaLayout.contentMaxWidth,
+            );
+            Widget buildStandaloneFilterBar() => _LibraryFilterBar(
+              controller: controller,
+              isVideo: isVideo,
+              availableWidth: contentWidth,
               padding: EdgeInsets.fromLTRB(
                 sideInset,
                 LumaSpacing.xxs,
                 sideInset,
                 LumaSpacing.xs,
-              ),
-              child: _LibraryFilterBar(
-                controller: controller,
-                isVideo: isVideo,
-                availableWidth: availableWidth - sideInset * 2,
               ),
             );
 
@@ -449,7 +451,7 @@ class _LibraryPageState extends State<LibraryPage>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    filterBar,
+                    buildStandaloneFilterBar(),
                     Expanded(child: scrollHost),
                   ],
                 ),
@@ -458,6 +460,7 @@ class _LibraryPageState extends State<LibraryPage>
 
             final canPop = ModalRoute.of(context)?.canPop ?? false;
             final useDetailBar = !widget.inShell && (isVideo || canPop);
+            final embedPhotoFilterInTopBar = !isVideo && !useDetailBar;
             final topActions = _standardTopBarActions(
               context,
               controller: controller,
@@ -474,6 +477,15 @@ class _LibraryPageState extends State<LibraryPage>
                     title: defaultTitle,
                     onScrollToTop: _scrollToTop,
                     actions: topActions,
+                    bottomBuilder: embedPhotoFilterInTopBar
+                        ? (_, isInline, topBarContentWidth) =>
+                              _LibraryFilterBar(
+                                controller: controller,
+                                isVideo: false,
+                                availableWidth: topBarContentWidth,
+                                inline: isInline,
+                              )
+                        : null,
                   );
 
             return _SelectionScope(
@@ -492,7 +504,8 @@ class _LibraryPageState extends State<LibraryPage>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             topBar,
-                            filterBar,
+                            if (!embedPhotoFilterInTopBar)
+                              buildStandaloneFilterBar(),
                             Expanded(child: scrollHost),
                           ],
                         ),
@@ -1357,49 +1370,75 @@ class _LibraryPageState extends State<LibraryPage>
   }
 }
 
-/// 顶栏下方贴顶筛选栏：照片页展示「全部 | 收藏」凹槽分段与排序胶囊；
-/// 个人视频页在宽屏展示观看状态分段 + 收藏 + 排序，在窄屏（< 400dp）切换为横向胶囊条防溢出。
+/// 媒体库筛选栏：照片页展示「全部 | 收藏」凹槽分段与排序胶囊，在大标题顶栏内按宽窄自动切单行或折行；
+/// 个人视频页在宽屏展示观看状态分段 + 收藏 + 排序，在窄屏（< 400dp）切换为贴齐页边距的横向胶囊滚条。
 class _LibraryFilterBar extends StatelessWidget {
   const _LibraryFilterBar({
     required this.controller,
     required this.isVideo,
     required this.availableWidth,
+    this.padding = EdgeInsets.zero,
+    this.inline = false,
   });
 
   final LibraryController controller;
   final bool isVideo;
+
+  /// 扣除左右页边距后的局部内容宽度，用于判定个人视频筛选条是否切为横向胶囊滚条。
   final double availableWidth;
+
+  /// 独立筛选栏外边距；窄屏个人视频直接施加在横滚容器内，保证首枚胶囊贴齐页边距且滚动不被硬裁切。
+  final EdgeInsets padding;
+
+  /// 宽屏大标题内联形态：照片分段靠左、排序胶囊贴近右侧动作组，与标题同一行垂直居中。
+  final bool inline;
 
   @override
   Widget build(BuildContext context) {
     if (!isVideo) {
-      return SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: LumaSpacing.xs,
-          runSpacing: LumaSpacing.xxs,
-          children: [
-            LumaSegmented<bool>(
-              options: const [
-                LumaSegmentOption(value: false, label: '全部'),
-                LumaSegmentOption(value: true, label: '收藏'),
-              ],
-              value: controller.favoritesOnly,
-              onChanged: (favoritesOnly) => controller.applyFilters(
-                LibraryFilters(favoritesOnly: favoritesOnly),
-              ),
-            ),
-            LibrarySortButton(
-              value: controller.sort,
-              onChanged: controller.setSort,
-              showDuration: false,
-              compact: true,
-            ),
-          ],
+      final segmented = LumaSegmented<bool>(
+        options: const [
+          LumaSegmentOption(value: false, label: '全部'),
+          LumaSegmentOption(value: true, label: '收藏'),
+        ],
+        value: controller.favoritesOnly,
+        onChanged: (favoritesOnly) => controller.applyFilters(
+          LibraryFilters(favoritesOnly: favoritesOnly),
         ),
       );
+      final sortButton = LibrarySortButton(
+        value: controller.sort,
+        onChanged: controller.setSort,
+        showDuration: false,
+        compact: true,
+      );
+
+      final Widget content = inline
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: segmented,
+                  ),
+                ),
+                const SizedBox(width: LumaSpacing.sm),
+                sortButton,
+              ],
+            )
+          : SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: LumaSpacing.xs,
+                runSpacing: LumaSpacing.xxs,
+                children: [segmented, sortButton],
+              ),
+            );
+      if (padding == EdgeInsets.zero) return content;
+      return Padding(padding: padding, child: content);
     }
 
     final favoritePill = LumaPill(
@@ -1427,6 +1466,7 @@ class _LibraryFilterBar extends StatelessWidget {
     if (availableWidth < 400) {
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
+        padding: padding,
         child: Row(
           children: [
             for (final option in _watchStatusOptions) ...[
@@ -1451,7 +1491,7 @@ class _LibraryFilterBar extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    final content = SizedBox(
       width: double.infinity,
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -1478,6 +1518,8 @@ class _LibraryFilterBar extends StatelessWidget {
         ],
       ),
     );
+    if (padding == EdgeInsets.zero) return content;
+    return Padding(padding: padding, child: content);
   }
 }
 

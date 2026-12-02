@@ -88,7 +88,7 @@ class HomeTopBar extends StatelessWidget {
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 inset,
-                LumaSpacing.md,
+                LumaLayout.pagePaddingTop,
                 inset,
                 LumaSpacing.sm,
               ),

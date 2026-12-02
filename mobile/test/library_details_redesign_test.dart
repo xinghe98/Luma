@@ -1,6 +1,6 @@
 // 照片页、个人视频页、画廊内置信息面板与单条详情页重构验证测试：
-// 覆盖 320px / 390×844 / 1280×800 与浅深双主题的布局结构、分段筛选栏、
-// 照片长按进多选与悬浮选择条、桌面右键菜单、画廊内置信息面板就地查看/编辑/删图/搜标签，
+// 覆盖 320px / 390×844 / 960×640 / 1280×800 与浅深双主题的布局结构、顶栏几何对齐、
+// 分段筛选栏、照片长按进多选与悬浮选择条、桌面右键菜单、画廊内置信息面板就地查看/编辑/删图/搜标签，
 // 以及详情页统一 LumaKeyValueList 信息表、从头播放显隐与笔记弹层。
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +19,9 @@ import 'package:luma/data/models/media_types.dart';
 import 'package:luma/features/details/dialogs/image_preview_dialog.dart';
 import 'package:luma/features/details/media_detail_page.dart';
 import 'package:luma/features/library/library_page.dart';
+import 'package:luma/features/library/widgets/library_sort_button.dart';
 import 'package:luma/features/shell/app_destination.dart';
+import 'package:luma/shared/interaction/luma_focusable_surface.dart';
 import 'package:luma/shared/media/image_gallery_controller.dart';
 import 'package:luma/shared/ui/luma_ui.dart';
 
@@ -139,6 +141,247 @@ void main() {
       expect(find.byType(LumaKeyValueList), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final size in [const Size(390, 844), const Size(320, 640)]) {
+      testWidgets('窄屏照片页分段与排序折行落于顶栏内并左右齐平 ${size.width}x${size.height}', (
+        tester,
+      ) async {
+        setSurface(tester, size);
+        final repo = _RedesignMediaRepository();
+        final deps = AppDependencies(
+          mediaRepository: repo,
+          connectionService: MockConnectionService(),
+        );
+        addTearDown(deps.dispose);
+
+        await tester.pumpWidget(
+          AppScope(
+            dependencies: deps,
+            child: MaterialApp(
+              theme: LumaTheme.light(),
+              home: LibraryPage(
+                inShell: true,
+                type: MediaType.image,
+                onOpenMedia: (_, {heroTag}) {},
+                onOpenSearch: () {},
+                onUploadImages: () async => false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final topBar = find.byType(LumaTopBar);
+        final title = find.descendant(of: topBar, matching: find.text('照片'));
+        final segmented = find.descendant(
+          of: topBar,
+          matching: find.byType(LumaSegmented<bool>),
+        );
+        final sort = find.descendant(
+          of: topBar,
+          matching: find.byType(LibrarySortButton),
+        );
+        final selectButton = find.descendant(
+          of: topBar,
+          matching: find.byWidgetPredicate(
+            (w) => w is LumaIconButton && w.tooltip == '选择照片',
+          ),
+        );
+
+        expect(segmented, findsOneWidget);
+        expect(sort, findsOneWidget);
+
+        final titleRect = tester.getRect(title);
+        final segmentRect = tester.getRect(segmented);
+        final sortRect = tester.getRect(sort);
+        final selectRect = tester.getRect(selectButton);
+
+        expect(segmentRect.top, greaterThanOrEqualTo(selectRect.bottom));
+        expect(sortRect.top, greaterThanOrEqualTo(selectRect.bottom));
+        expect(
+          (segmentRect.left - titleRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (sortRect.right - selectRect.right).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        if (size.width >= 390) {
+          expect(
+            (segmentRect.center.dy - sortRect.center.dy).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final (size, dark) in [
+      (const Size(960, 640), false),
+      (const Size(1280, 800), true),
+    ]) {
+      testWidgets(
+        '宽屏照片页标题、分段、排序与操作钮单行垂直居中对齐 ${size.width}x${size.height} dark=$dark',
+        (tester) async {
+          setSurface(tester, size);
+          final repo = _RedesignMediaRepository();
+          final deps = AppDependencies(
+            mediaRepository: repo,
+            connectionService: MockConnectionService(),
+          );
+          addTearDown(deps.dispose);
+
+          await tester.pumpWidget(
+            AppScope(
+              dependencies: deps,
+              child: MaterialApp(
+                theme: dark ? LumaTheme.dark() : LumaTheme.light(),
+                home: LibraryPage(
+                  inShell: true,
+                  type: MediaType.image,
+                  onOpenMedia: (_, {heroTag}) {},
+                  onOpenSearch: () {},
+                  onUploadImages: () async => false,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final topBar = find.byType(LumaTopBar);
+          final title = find.descendant(of: topBar, matching: find.text('照片'));
+          final segmented = find.descendant(
+            of: topBar,
+            matching: find.byType(LumaSegmented<bool>),
+          );
+          final track = find.descendant(
+            of: segmented,
+            matching: find.byKey(const ValueKey('luma-segmented-track')),
+          );
+          final sort = find.descendant(
+            of: topBar,
+            matching: find.byType(LibrarySortButton),
+          );
+          final uploadButton = find.descendant(
+            of: topBar,
+            matching: find.byWidgetPredicate(
+              (w) => w is LumaIconButton && w.tooltip == '上传图片',
+            ),
+          );
+          final selectButton = find.descendant(
+            of: topBar,
+            matching: find.byWidgetPredicate(
+              (w) => w is LumaIconButton && w.tooltip == '选择照片',
+            ),
+          );
+          final uploadCircle = find.descendant(
+            of: uploadButton,
+            matching: find.byType(AnimatedContainer),
+          );
+
+          expect(segmented, findsOneWidget);
+          expect(track, findsOneWidget);
+          expect(sort, findsOneWidget);
+          expect(uploadCircle, findsOneWidget);
+
+          final titleRect = tester.getRect(title);
+          final segmentRect = tester.getRect(segmented);
+          final trackRect = tester.getRect(track);
+          final sortRect = tester.getRect(sort);
+          final uploadRect = tester.getRect(uploadButton);
+          final selectRect = tester.getRect(selectButton);
+          final uploadCircleRect = tester.getRect(uploadCircle);
+
+          expect(segmentRect.left, greaterThan(titleRect.right));
+          expect(sortRect.left, greaterThan(segmentRect.right));
+          expect(sortRect.right, lessThan(uploadRect.left));
+          expect(uploadRect.right, lessThan(selectRect.left));
+
+          expect(
+            (segmentRect.center.dy - titleRect.center.dy).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (sortRect.center.dy - titleRect.center.dy).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (uploadRect.center.dy - titleRect.center.dy).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (selectRect.center.dy - titleRect.center.dy).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (trackRect.top - uploadCircleRect.top).abs(),
+            lessThanOrEqualTo(0.5),
+          );
+          expect(
+            (trackRect.bottom - uploadCircleRect.bottom).abs(),
+            lessThanOrEqualTo(0.5),
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('极窄屏 320x640 且 1.5x 文字缩放下照片页顶栏无溢出', (tester) async {
+      setSurface(tester, const Size(320, 640));
+      final repo = _RedesignMediaRepository();
+      final deps = AppDependencies(
+        mediaRepository: repo,
+        connectionService: MockConnectionService(),
+      );
+      addTearDown(deps.dispose);
+
+      await tester.pumpWidget(
+        AppScope(
+          dependencies: deps,
+          child: MaterialApp(
+            theme: LumaTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child!,
+            ),
+            home: LibraryPage(
+              inShell: true,
+              type: MediaType.image,
+              onOpenMedia: (_, {heroTag}) {},
+              onOpenSearch: () {},
+              onUploadImages: () async => false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final topBar = find.byType(LumaTopBar);
+      final segmented = find.descendant(
+        of: topBar,
+        matching: find.byType(LumaSegmented<bool>),
+      );
+      final sort = find.descendant(
+        of: topBar,
+        matching: find.byType(LibrarySortButton),
+      );
+      final selectButton = find.descendant(
+        of: topBar,
+        matching: find.byWidgetPredicate(
+          (w) => w is LumaIconButton && w.tooltip == '选择照片',
+        ),
+      );
+
+      expect(segmented, findsOneWidget);
+      expect(sort, findsOneWidget);
+      expect(
+        tester.getRect(segmented).top,
+        greaterThanOrEqualTo(tester.getRect(selectButton).bottom),
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('个人视频页独立返回顶栏与响应式筛选条', () {
@@ -194,6 +437,129 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('宽屏个人视频页分段左齐返回钮、排序右齐搜索钮且同行居中', (tester) async {
+      setSurface(tester, const Size(1280, 800));
+      final repo = _RedesignMediaRepository();
+      final deps = AppDependencies(
+        mediaRepository: repo,
+        connectionService: MockConnectionService(),
+      );
+      addTearDown(deps.dispose);
+
+      await tester.pumpWidget(
+        AppScope(
+          dependencies: deps,
+          child: MaterialApp(
+            theme: LumaTheme.dark(),
+            home: LibraryPage(
+              type: MediaType.video,
+              fixedLibraryKind: 'personal',
+              title: '个人视频',
+              onOpenMedia: (_, {heroTag}) {},
+              onOpenSearch: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final topBar = find.byType(LumaTopBar);
+      final backButton = find.descendant(
+        of: topBar,
+        matching: find.byWidgetPredicate(
+          (w) => w is LumaFocusableSurface && w.label == '返回',
+        ),
+      );
+      final searchButton = find.descendant(
+        of: topBar,
+        matching: find.byWidgetPredicate(
+          (w) => w is LumaIconButton && w.tooltip == '搜索',
+        ),
+      );
+      final segmented = find.byType(LumaSegmented<WatchStatus?>);
+      final sort = find.byType(LibrarySortButton);
+
+      expect(backButton, findsOneWidget);
+      expect(searchButton, findsOneWidget);
+      expect(segmented, findsOneWidget);
+      expect(sort, findsOneWidget);
+
+      final backRect = tester.getRect(backButton);
+      final searchRect = tester.getRect(searchButton);
+      final segmentRect = tester.getRect(segmented);
+      final sortRect = tester.getRect(sort);
+
+      expect(
+        (segmentRect.left - backRect.left).abs(),
+        lessThanOrEqualTo(1.0),
+      );
+      expect(
+        (sortRect.right - searchRect.right).abs(),
+        lessThanOrEqualTo(1.0),
+      );
+      expect(
+        (segmentRect.center.dy - sortRect.center.dy).abs(),
+        lessThanOrEqualTo(1.0),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('窄屏个人视频页首枚筛选胶囊左齐返回钮且横滚条贴边无硬裁切', (tester) async {
+      setSurface(tester, const Size(390, 844));
+      final repo = _RedesignMediaRepository();
+      final deps = AppDependencies(
+        mediaRepository: repo,
+        connectionService: MockConnectionService(),
+      );
+      addTearDown(deps.dispose);
+
+      await tester.pumpWidget(
+        AppScope(
+          dependencies: deps,
+          child: MaterialApp(
+            theme: LumaTheme.light(),
+            home: LibraryPage(
+              type: MediaType.video,
+              fixedLibraryKind: 'personal',
+              title: '个人视频',
+              onOpenMedia: (_, {heroTag}) {},
+              onOpenSearch: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final topBar = find.byType(LumaTopBar);
+      final backButton = find.descendant(
+        of: topBar,
+        matching: find.byWidgetPredicate(
+          (w) => w is LumaFocusableSurface && w.label == '返回',
+        ),
+      );
+      final firstPill = find.widgetWithText(LumaPill, '全部');
+      final scrollBar = find.ancestor(
+        of: firstPill,
+        matching: find.byType(SingleChildScrollView),
+      );
+
+      expect(backButton, findsOneWidget);
+      expect(firstPill, findsOneWidget);
+      expect(scrollBar, findsOneWidget);
+
+      final backRect = tester.getRect(backButton);
+      final firstPillRect = tester.getRect(firstPill);
+      final scrollRect = tester.getRect(scrollBar);
+
+      expect(
+        (firstPillRect.left - backRect.left).abs(),
+        lessThanOrEqualTo(1.0),
+      );
+      expect(scrollRect.left, equals(0.0));
+      expect(scrollRect.right, equals(390.0));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('画廊内置信息面板（ImageInfoSheet）', () {

@@ -65,6 +65,8 @@ class LumaSegmented<T> extends StatefulWidget {
 class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
     with TickerProviderStateMixin {
   static const double _trackPadding = 4.0;
+  static const double _verticalTapInset =
+      (LumaLayout.minTapTarget - LumaLayout.buttonHeight) / 2;
 
   late final AnimationController _slideController;
   late final Animation<double> _slideCurve;
@@ -322,7 +324,9 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
           Positioned.fill(
             child: IgnorePointer(
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: _trackPadding),
+                padding: const EdgeInsets.symmetric(
+                  vertical: _verticalTapInset + _trackPadding,
+                ),
                 child: AnimatedBuilder(
                   animation: _slideCurve,
                   builder: (context, child) {
@@ -373,15 +377,31 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
       );
     }
 
-    final track = DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaces.sunken,
-        borderRadius: pillRadius,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _trackPadding),
-        child: trackContent,
-      ),
+    // 外层轨道视觉高度按 44dp（与圆形图标钮及 M 号胶囊一致）落在 ≥ 48dp 触控区内，
+    // 滑块内缩 4dp 后为 36dp，与同行筛选胶囊视觉齐平。
+    final track = Stack(
+      alignment: Alignment.centerLeft,
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: _verticalTapInset,
+          bottom: _verticalTapInset,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('luma-segmented-track'),
+              decoration: BoxDecoration(
+                color: surfaces.sunken,
+                borderRadius: pillRadius,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _trackPadding),
+          child: trackContent,
+        ),
+      ],
     );
 
     if (widget.expanded) {
@@ -453,7 +473,7 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
       enabled: widget.onChanged != null,
       expanded: widget.expanded,
       renderStaticThumb: renderStaticThumb,
-      trackPadding: _trackPadding,
+      thumbVerticalInset: _verticalTapInset + _trackPadding,
       focusBorderWidth: widget.focusBorderWidth,
       onActivate: () => widget.onChanged?.call(option.value),
     );
@@ -471,7 +491,7 @@ class _LumaSegmentCell extends StatefulWidget {
     required this.enabled,
     required this.expanded,
     required this.renderStaticThumb,
-    required this.trackPadding,
+    required this.thumbVerticalInset,
     required this.focusBorderWidth,
     required this.onActivate,
   });
@@ -482,7 +502,7 @@ class _LumaSegmentCell extends StatefulWidget {
   final bool enabled;
   final bool expanded;
   final bool renderStaticThumb;
-  final double trackPadding;
+  final double thumbVerticalInset;
   final double focusBorderWidth;
   final VoidCallback onActivate;
 
@@ -620,7 +640,9 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
                   minHeight: LumaLayout.minTapTarget,
                 ),
                 child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: widget.trackPadding),
+                  padding: EdgeInsets.symmetric(
+                    vertical: widget.thumbVerticalInset,
+                  ),
                   child: DecoratedBox(
                     position: DecorationPosition.foreground,
                     decoration: _focused
@@ -637,9 +659,9 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
                       child: Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: widget.expanded
-                              ? LumaSpacing.sm
+                              ? LumaSpacing.xs
                               : LumaSpacing.md,
-                          vertical: LumaSpacing.xs,
+                          vertical: LumaSpacing.xs - 2,
                         ),
                         child: Row(
                           mainAxisSize: widget.expanded

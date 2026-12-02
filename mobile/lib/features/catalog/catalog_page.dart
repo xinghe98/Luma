@@ -539,11 +539,21 @@ class _CatalogPageState extends State<CatalogPage>
                         onPressed: widget.onOpenSearch,
                       ),
                     ],
-                    bottom: Align(
-                      alignment: Alignment.centerLeft,
-                      child: LumaSegmented<_CatalogSegment>(
+                    bottomBuilder: (context, isInline, contentWidth) {
+                      final bool expandSegmented;
+                      if (isInline) {
+                        expandSegmented = false;
+                      } else {
+                        final scaledLabel = MediaQuery.textScalerOf(
+                          context,
+                        ).scale(12);
+                        final minExpandedWidth = 4 * (scaledLabel * 4 + 20) + 8;
+                        expandSegmented = contentWidth >= minExpandedWidth;
+                      }
+                      final segmented = LumaSegmented<_CatalogSegment>(
                         key: const ValueKey('catalog-segment-control'),
                         value: _segment,
+                        expanded: expandSegmented,
                         onChanged: _selectSegment,
                         options: const [
                           LumaSegmentOption(
@@ -563,8 +573,15 @@ class _CatalogPageState extends State<CatalogPage>
                             label: '个人视频',
                           ),
                         ],
-                      ),
-                    ),
+                      );
+                      // 窄屏撑满以严格对齐标题与搜索钮外缘；宽屏内联及大字号回退为左对齐紧凑横滑。
+                      return expandSegmented
+                          ? segmented
+                          : Align(
+                              alignment: Alignment.centerLeft,
+                              child: segmented,
+                            );
+                    },
                   ),
                 ),
                 Expanded(

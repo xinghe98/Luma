@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma/core/theme.dart';
 import 'package:luma/shared/ui/luma_group.dart';
+import 'package:luma/shared/ui/luma_icon_button.dart';
 import 'package:luma/shared/ui/luma_key_value_list.dart';
 import 'package:luma/shared/ui/luma_page.dart';
 import 'package:luma/shared/ui/luma_section.dart';
+import 'package:luma/shared/ui/luma_segmented.dart';
 import 'package:luma/shared/ui/luma_surface.dart';
 import 'package:luma/shared/ui/luma_top_bar.dart';
 
@@ -509,6 +511,122 @@ void main() {
       );
       expect(icon.color, LumaSurfaces.dark.ink);
     });
+
+    testWidgets(
+      'LumaTopBar.large(bottomBuilder) 在宽屏单行垂直居中对齐，在手机端与大字号下自动折行齐边',
+      (tester) async {
+        var selected = 'all';
+        var searchOpened = 0;
+
+        Widget buildBar() => StatefulBuilder(
+          builder: (context, setState) => LumaPage(
+            useSafeArea: false,
+            topBar: LumaTopBar.large(
+              title: '影视',
+              onScrollToTop: () {},
+              actions: [
+                LumaIconButton(
+                  key: const ValueKey('top-bar-search'),
+                  icon: Icons.search_rounded,
+                  tooltip: '搜索',
+                  onPressed: () => searchOpened++,
+                ),
+              ],
+              bottomBuilder: (context, isInline, contentWidth) {
+                final segmented = LumaSegmented<String>(
+                  key: const ValueKey('top-bar-segmented'),
+                  value: selected,
+                  expanded: !isInline,
+                  onChanged: (next) => setState(() => selected = next),
+                  options: const [
+                    LumaSegmentOption(value: 'all', label: '全部'),
+                    LumaSegmentOption(value: 'movie', label: '电影'),
+                    LumaSegmentOption(value: 'series', label: '电视剧'),
+                  ],
+                );
+                return isInline
+                    ? Align(alignment: Alignment.centerLeft, child: segmented)
+                    : segmented;
+              },
+            ),
+            child: const SizedBox.expand(),
+          ),
+        );
+
+        // 1) 手机 390×844 浅色：折行铺满，左右与标题和搜索钮严格齐边。
+        await _pumpThemed(
+          tester,
+          brightness: Brightness.light,
+          size: const Size(390, 844),
+          child: buildBar(),
+        );
+        final narrowTitle = tester.getRect(find.text('影视'));
+        final narrowSearch = tester.getRect(
+          find.byKey(const ValueKey('top-bar-search')),
+        );
+        final narrowSeg = tester.getRect(
+          find.byKey(const ValueKey('top-bar-segmented')),
+        );
+        expect(narrowSeg.top, greaterThanOrEqualTo(narrowSearch.bottom));
+        expect(narrowSeg.left, closeTo(narrowTitle.left, 0.5));
+        expect(narrowSeg.right, closeTo(narrowSearch.right, 0.5));
+
+        // 2) 宽屏 1280×800 深色：标题、分段与搜索钮合并单行，44dp 视觉轨道与圆钮齐平。
+        await _pumpThemed(
+          tester,
+          brightness: Brightness.dark,
+          size: const Size(1280, 800),
+          child: buildBar(),
+        );
+        final wideTitle = tester.getRect(find.text('影视'));
+        final wideSearch = tester.getRect(
+          find.byKey(const ValueKey('top-bar-search')),
+        );
+        final wideSeg = tester.getRect(
+          find.byKey(const ValueKey('top-bar-segmented')),
+        );
+        final wideTrack = tester.getRect(
+          find.byKey(const ValueKey('luma-segmented-track')),
+        );
+        final wideCircle = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('top-bar-search')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        expect(wideSeg.left, greaterThan(wideTitle.right));
+        expect(wideSeg.right, lessThan(wideSearch.left));
+        expect(wideSeg.center.dy, closeTo(wideTitle.center.dy, 1.0));
+        expect(wideSeg.center.dy, closeTo(wideSearch.center.dy, 0.5));
+        expect(wideTrack.top, closeTo(wideCircle.top, 0.5));
+        expect(wideTrack.bottom, closeTo(wideCircle.bottom, 0.5));
+
+        // 键盘激活分段与搜索按钮均正常响应。
+        await tester.tap(find.text('电影'));
+        await tester.pumpAndSettle();
+        expect(selected, 'movie');
+        await tester.tap(find.byKey(const ValueKey('top-bar-search')));
+        await tester.pump();
+        expect(searchOpened, 1);
+
+        // 3) 960 宽叠加 2.0x 大字号：超出安全单行阈值时自动退回双行且无溢出。
+        await _pumpThemed(
+          tester,
+          brightness: Brightness.light,
+          size: const Size(960, 640),
+          textScale: 2.0,
+          child: buildBar(),
+        );
+        final scaledSearch = tester.getRect(
+          find.byKey(const ValueKey('top-bar-search')),
+        );
+        final scaledSeg = tester.getRect(
+          find.byKey(const ValueKey('top-bar-segmented')),
+        );
+        expect(scaledSeg.top, greaterThanOrEqualTo(scaledSearch.bottom));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('LumaSection', () {

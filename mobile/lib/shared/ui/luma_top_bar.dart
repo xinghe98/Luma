@@ -1,11 +1,20 @@
 // 轻影顶部导航栏原语，彻底替代裸 Material AppBar 与 SliverAppBar。
 // 提供大标题栏、详情对称返回栏与 Sliver 顶栏，无底部分割线与滚动变色闪烁，
 // 并严格遵守详情浮起返回钮在深浅主题均保持近白底深色图标的视觉不变量。
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 import '../interaction/luma_focusable_surface.dart';
 import 'luma_page.dart';
+
+/// 大标题顶栏扩展区构建器，按局部可用宽度与文字缩放决定单行内联或双行堆叠。
+///
+/// [isInline] 为 true 时位于大标题右侧与右侧操作钮之间，与两者垂直居中齐平；
+/// 为 false 时独立落于标题行下方，享有完整 [contentWidth] 宽度。
+typedef LumaTopBarBottomBuilder =
+    Widget Function(BuildContext context, bool isInline, double contentWidth);
 
 /// 轻影顶部栏，按场景提供 [LumaTopBar.large] 大标题形态与 [LumaTopBar.detail] 详情形态。
 ///
@@ -16,6 +25,8 @@ class LumaTopBar extends StatelessWidget {
   ///
   /// 传入 [onScrollToTop] 后，标题区域支持点击、双击及键盘回车触发回顶，
   /// 并附带「回到顶部」语义标签与不小于 48dp 的触控高度。
+  /// 传入 [bottomBuilder] 时，当局部内容宽度达到 [inlineBottomBreakpoint]（按文字缩放
+  /// 等比放大）且无副标题，扩展区将自动并入大标题同一行与操作按钮垂直居中对齐。
   const LumaTopBar.large({
     super.key,
     required String this.title,
@@ -24,9 +35,15 @@ class LumaTopBar extends StatelessWidget {
     this.actions = const [],
     this.onScrollToTop,
     this.bottom,
+    this.bottomBuilder,
+    this.inlineBottomBreakpoint = LumaLayout.actionWidthBreakpoint,
     this.maxWidth,
     this.focusBorderWidth = 2,
-  }) : _variant = _LumaTopBarVariant.large,
+  }) : assert(
+         bottom == null || bottomBuilder == null,
+         'bottom 与 bottomBuilder 不能同时传入',
+       ),
+       _variant = _LumaTopBarVariant.large,
        onBack = null,
        backButtonKey = null,
        floatingBack = false,
@@ -51,6 +68,8 @@ class LumaTopBar extends StatelessWidget {
        leading = null,
        onScrollToTop = null,
        bottom = null,
+       bottomBuilder = null,
+       inlineBottomBreakpoint = LumaLayout.actionWidthBreakpoint,
        _applyHorizontalInset = true;
 
   /// 供 [LumaSliverTopBar] 内部复用大标题排版，按需跳过已被外层施加的水平边距。
@@ -61,10 +80,16 @@ class LumaTopBar extends StatelessWidget {
     this.actions = const [],
     this.onScrollToTop,
     this.bottom,
+    this.bottomBuilder,
+    this.inlineBottomBreakpoint = LumaLayout.actionWidthBreakpoint,
     this.maxWidth,
     this.focusBorderWidth = 2,
     required bool applyHorizontalInset,
-  }) : _variant = _LumaTopBarVariant.large,
+  }) : assert(
+         bottom == null || bottomBuilder == null,
+         'bottom 与 bottomBuilder 不能同时传入',
+       ),
+       _variant = _LumaTopBarVariant.large,
        onBack = null,
        backButtonKey = null,
        floatingBack = false,
@@ -88,8 +113,14 @@ class LumaTopBar extends StatelessWidget {
   /// 点击或双击大标题时的回顶回调。
   final VoidCallback? onScrollToTop;
 
-  /// 大标题栏底部可选扩展区（如筛选胶囊条或搜索栏）。
+  /// 大标题栏底部可选静态扩展区（如筛选胶囊条或搜索栏），始终折行显示在标题下方。
   final Widget? bottom;
+
+  /// 大标题栏响应式扩展区构建器；宽屏合并进标题同行，窄屏折行铺开。
+  final LumaTopBarBottomBuilder? bottomBuilder;
+
+  /// [bottomBuilder] 合并为单行所需的最小局部内容宽度，随文字缩放等比放宽。
+  final double inlineBottomBreakpoint;
 
   /// 详情栏返回回调；为空时默认执行 `Navigator.maybePop`。
   final VoidCallback? onBack;
@@ -122,16 +153,30 @@ class LumaTopBar extends StatelessWidget {
               )
             : 0.0;
         return switch (_variant) {
-          _LumaTopBarVariant.large => _buildLarge(context, inset),
+          _LumaTopBarVariant.large => _buildLarge(
+            context,
+            inset,
+            constraints.maxWidth,
+          ),
           _LumaTopBarVariant.detail => _buildDetail(context, inset),
         };
       },
     );
   }
 
-  Widget _buildLarge(BuildContext context, double inset) {
+  Widget _buildLarge(BuildContext context, double inset, double maxWidth) {
     final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
+    final contentWidth = math.max(0.0, maxWidth - inset * 2);
+    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+      1.0,
+      3.0,
+    );
+    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
+    final useInlineBottom =
+        bottomBuilder != null &&
+        !hasSubtitle &&
+        contentWidth >= inlineBottomBreakpoint * textScale;
 
     Widget titleBlock = Column(
       mainAxisSize: MainAxisSize.min,
@@ -139,7 +184,7 @@ class LumaTopBar extends StatelessWidget {
       children: [
         Text(
           title ?? '',
-          maxLines: 2,
+          maxLines: useInlineBottom ? 1 : 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.headlineMedium?.copyWith(
             fontSize: 28,
@@ -147,7 +192,7 @@ class LumaTopBar extends StatelessWidget {
             color: surfaces.ink,
           ),
         ),
-        if (subtitle != null && subtitle!.isNotEmpty) ...[
+        if (hasSubtitle) ...[
           const SizedBox(height: LumaSpacing.xxs),
           Text(
             subtitle!,
@@ -166,11 +211,38 @@ class LumaTopBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(LumaRadii.small),
         focusBorderWidth: focusBorderWidth,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: LumaLayout.minTapTarget),
-          child: Align(alignment: Alignment.centerLeft, child: titleBlock),
+          constraints: const BoxConstraints(
+            minWidth: LumaLayout.minTapTarget,
+            minHeight: LumaLayout.minTapTarget,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: useInlineBottom ? 1.0 : null,
+            child: titleBlock,
+          ),
+        ),
+      );
+    } else {
+      titleBlock = ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: LumaLayout.minTapTarget),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: useInlineBottom ? 1.0 : null,
+          child: titleBlock,
         ),
       );
     }
+
+    if (useInlineBottom) {
+      titleBlock = ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: contentWidth * 0.35),
+        child: titleBlock,
+      );
+    }
+
+    final stackedBottom = !useInlineBottom
+        ? (bottomBuilder?.call(context, false, contentWidth) ?? bottom)
+        : null;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -190,16 +262,21 @@ class LumaTopBar extends StatelessWidget {
                 leading!,
                 const SizedBox(width: LumaSpacing.sm),
               ],
-              Expanded(child: titleBlock),
+              if (useInlineBottom) ...[
+                titleBlock,
+                const SizedBox(width: LumaSpacing.lg),
+                Expanded(child: bottomBuilder!(context, true, contentWidth)),
+              ] else
+                Expanded(child: titleBlock),
               if (actions.isNotEmpty) ...[
                 const SizedBox(width: LumaSpacing.xs),
                 _ActionGroup(actions: actions),
               ],
             ],
           ),
-          if (bottom != null) ...[
+          if (stackedBottom != null) ...[
             const SizedBox(height: LumaSpacing.sm),
-            bottom!,
+            stackedBottom,
           ],
         ],
       ),
@@ -286,9 +363,14 @@ class LumaSliverTopBar extends StatelessWidget {
     this.actions = const [],
     this.onScrollToTop,
     this.bottom,
+    this.bottomBuilder,
+    this.inlineBottomBreakpoint = LumaLayout.actionWidthBreakpoint,
     this.maxWidth,
     this.focusBorderWidth = 2,
-  });
+  }) : assert(
+         bottom == null || bottomBuilder == null,
+         'bottom 与 bottomBuilder 不能同时传入',
+       );
 
   /// 主标题文案。
   final String title;
@@ -305,8 +387,14 @@ class LumaSliverTopBar extends StatelessWidget {
   /// 点击或双击标题触发的回顶回调。
   final VoidCallback? onScrollToTop;
 
-  /// 标题栏下方可选扩展组件。
+  /// 标题栏下方可选静态扩展组件。
   final Widget? bottom;
+
+  /// 标题栏响应式扩展区构建器；宽屏合并进标题同行，窄屏折行铺开。
+  final LumaTopBarBottomBuilder? bottomBuilder;
+
+  /// [bottomBuilder] 合并为单行所需的最小局部内容宽度。
+  final double inlineBottomBreakpoint;
 
   /// 显式覆盖水平最大宽度；为空时继承外层 [LumaPageScope]。
   final double? maxWidth;
@@ -326,6 +414,8 @@ class LumaSliverTopBar extends StatelessWidget {
         actions: actions,
         onScrollToTop: onScrollToTop,
         bottom: bottom,
+        bottomBuilder: bottomBuilder,
+        inlineBottomBreakpoint: inlineBottomBreakpoint,
         maxWidth: maxWidth,
         focusBorderWidth: focusBorderWidth,
         applyHorizontalInset: !insetApplied,

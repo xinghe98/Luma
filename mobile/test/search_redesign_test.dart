@@ -71,14 +71,32 @@ void main() {
 
       final searchFrame = find.byKey(const ValueKey('search-input-frame'));
       final frameRect = tester.getRect(searchFrame);
+      final segmentedRect = tester.getRect(
+        find.byKey(const ValueKey('search-scope-segmented')),
+      );
+      final backRect = tester.getRect(find.byTooltip('返回'));
+      expect(frameRect.top, closeTo(LumaLayout.pagePaddingTop, 0.5));
       if (size.width >= LumaLayout.navigationRailBreakpoint) {
         expect(frameRect.width, lessThanOrEqualTo(720));
         expect(
           (frameRect.center.dx - size.width / 2).abs(),
           lessThanOrEqualTo(1.5),
         );
+        expect(
+          (segmentedRect.left - frameRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(segmentedRect.right, lessThanOrEqualTo(frameRect.right + 1.0));
       } else {
         expect(frameRect.width, greaterThan(220));
+        expect(
+          (segmentedRect.left - backRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (segmentedRect.right - frameRect.right).abs(),
+          lessThanOrEqualTo(1.0),
+        );
       }
 
       await tester.enterText(find.byType(TextField), '沙丘');
@@ -135,6 +153,72 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await tester.pump();
       expect(closedSearch, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (label, size, brightness) in [
+    ('手机浅色 390×844', const Size(390, 844), Brightness.light),
+    ('桌面最小宽屏浅色 960×640', const Size(960, 640), Brightness.light),
+    ('桌面宽屏深色 1280×800', const Size(1280, 800), Brightness.dark),
+  ]) {
+    testWidgets('$label：搜索栏顶距统一 12dp，筛选分段与最近搜索对齐搜索框', (tester) async {
+      final dependencies = AppDependencies(
+        mediaRepository: _FakeSearchMediaRepository(items: const []),
+        catalogRepository: _FakeCatalogRepository(items: const []),
+        connectionService: MockConnectionService(),
+      );
+      addTearDown(dependencies.dispose);
+
+      await _mountSearch(
+        tester,
+        dependencies: dependencies,
+        size: size,
+        brightness: brightness,
+        withReturnScope: () {},
+      );
+
+      final frameRect = tester.getRect(
+        find.byKey(const ValueKey('search-input-frame')),
+      );
+      final segmentedRect = tester.getRect(
+        find.byKey(const ValueKey('search-scope-segmented')),
+      );
+      final backRect = tester.getRect(find.byTooltip('返回'));
+      final isWide = size.width >= LumaLayout.navigationRailBreakpoint;
+
+      expect(frameRect.top, closeTo(LumaLayout.pagePaddingTop, 0.5));
+      if (isWide) {
+        expect(
+          (segmentedRect.left - frameRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(segmentedRect.right, lessThanOrEqualTo(frameRect.right + 1.0));
+      } else {
+        expect(
+          (segmentedRect.left - backRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (segmentedRect.right - frameRect.right).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+      }
+
+      // 提交一次搜索再清空，校验最近搜索区同样沿同一左基准对齐。
+      await tester.enterText(find.byType(TextField), '沙丘');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('清除搜索'));
+      await tester.pumpAndSettle();
+
+      final recentTitleRect = tester.getRect(find.text('最近搜索'));
+      final expectedLeft = isWide ? frameRect.left : backRect.left;
+      expect(
+        (recentTitleRect.left - expectedLeft).abs(),
+        lessThanOrEqualTo(1.0),
+      );
       expect(tester.takeException(), isNull);
     });
   }

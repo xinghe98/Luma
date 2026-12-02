@@ -1,6 +1,7 @@
-// 影视页与作品详情页重构验收测试：覆盖手机/宽屏/超宽屏、深浅主题、
+// 影视页与作品详情页重构验收测试：覆盖手机/宽屏/超宽屏、深浅主题、顶栏分段与搜索钮对齐、
 // 分段切换与返回、1280 限宽、单收藏浮钮、智能播放 CTA、多版本折叠、分季切换与简介展开。
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma/app/app_dependencies.dart';
 import 'package:luma/app/app_scope.dart';
@@ -263,6 +264,212 @@ void main() {
       expect(find.byType(LumaTopBar), findsOneWidget);
       final firstCard = tester.getRect(find.byType(CatalogCard).first);
       expect(firstCard.left, closeTo(80, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('CatalogPage 顶栏分段与搜索钮响应式对齐', () {
+    for (final config in const [
+      (name: '390×844 手机浅色', size: Size(390, 844), expectedWidth: 350.0),
+      (name: '320×640 窄屏浅色', size: Size(320, 640), expectedWidth: 280.0),
+    ]) {
+      testWidgets('${config.name}: 分段折行后等宽铺满并与标题及搜索钮左右齐边', (
+        tester,
+      ) async {
+        await _pumpCatalogPage(tester, size: config.size);
+
+        final topBarFinder = find.byType(LumaTopBar);
+        final titleFinder = find.descendant(
+          of: topBarFinder,
+          matching: find.text('影视'),
+        );
+        final segmentFinder = find.byKey(
+          const ValueKey('catalog-segment-control'),
+        );
+        final searchFinder = find.descendant(
+          of: topBarFinder,
+          matching: find.byType(LumaIconButton),
+        );
+
+        final titleRect = tester.getRect(titleFinder);
+        final segmentRect = tester.getRect(segmentFinder);
+        final searchRect = tester.getRect(searchFinder);
+
+        expect(segmentRect.top, greaterThanOrEqualTo(searchRect.bottom));
+        expect(segmentRect.left, closeTo(titleRect.left, 1.0));
+        expect(segmentRect.right, closeTo(searchRect.right, 1.0));
+        expect(segmentRect.width, closeTo(config.expectedWidth, 0.5));
+        expect(
+          tester.widget<LumaSegmented<Object?>>(segmentFinder).expanded,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('320×640 大字体（1.5x）下分段回退为横向滚动且零溢出', (
+      tester,
+    ) async {
+      await _pumpCatalogPage(
+        tester,
+        size: const Size(320, 640),
+        textScale: 1.5,
+      );
+
+      final topBarFinder = find.byType(LumaTopBar);
+      final titleFinder = find.descendant(
+        of: topBarFinder,
+        matching: find.text('影视'),
+      );
+      final segmentFinder = find.byKey(
+        const ValueKey('catalog-segment-control'),
+      );
+      final searchFinder = find.descendant(
+        of: topBarFinder,
+        matching: find.byType(LumaIconButton),
+      );
+
+      final titleRect = tester.getRect(titleFinder);
+      final segmentRect = tester.getRect(segmentFinder);
+      final searchRect = tester.getRect(searchFinder);
+
+      expect(segmentRect.top, greaterThanOrEqualTo(searchRect.bottom));
+      expect(segmentRect.left, closeTo(titleRect.left, 1.0));
+      expect(
+        tester.widget<LumaSegmented<Object?>>(segmentFinder).expanded,
+        isFalse,
+      );
+      expect(
+        find.descendant(
+          of: segmentFinder,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is SingleChildScrollView &&
+                w.scrollDirection == Axis.horizontal,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final config in const [
+      (name: '960×640 light', size: Size(960, 640), dark: false),
+      (name: '960×640 dark', size: Size(960, 640), dark: true),
+      (name: '1280×800 light', size: Size(1280, 800), dark: false),
+      (name: '1280×800 dark', size: Size(1280, 800), dark: true),
+      (name: '1440×900 light', size: Size(1440, 900), dark: false),
+      (name: '1440×900 dark', size: Size(1440, 900), dark: true),
+    ]) {
+      testWidgets('${config.name}: 标题、内联分段与搜索钮同行居中且 44dp 视觉高度齐平', (
+        tester,
+      ) async {
+        await _pumpCatalogPage(tester, size: config.size, dark: config.dark);
+
+        final topBarFinder = find.byType(LumaTopBar);
+        final titleFinder = find.descendant(
+          of: topBarFinder,
+          matching: find.text('影视'),
+        );
+        final segmentFinder = find.byKey(
+          const ValueKey('catalog-segment-control'),
+        );
+        final searchFinder = find.descendant(
+          of: topBarFinder,
+          matching: find.byType(LumaIconButton),
+        );
+        final trackFinder = find.descendant(
+          of: segmentFinder,
+          matching: find.byKey(const ValueKey('luma-segmented-track')),
+        );
+        final searchCircleFinder = find.descendant(
+          of: searchFinder,
+          matching: find.byType(AnimatedContainer),
+        );
+
+        final titleRect = tester.getRect(titleFinder);
+        final segmentRect = tester.getRect(segmentFinder);
+        final searchRect = tester.getRect(searchFinder);
+        final trackRect = tester.getRect(trackFinder);
+        final searchCircleRect = tester.getRect(searchCircleFinder);
+
+        // 标题、紧凑分段与搜索钮处于同一水平行并垂直居中对齐。
+        expect(
+          tester.widget<LumaSegmented<Object?>>(segmentFinder).expanded,
+          isFalse,
+        );
+        expect(segmentRect.left, greaterThan(titleRect.right));
+        expect(segmentRect.right, lessThan(searchRect.left));
+        expect(
+          (titleRect.center.dy - segmentRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (searchRect.center.dy - segmentRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+
+        // 44dp 凹槽轨道与搜索按钮 44dp 视觉圆顶底严格齐平。
+        expect(trackRect.height, closeTo(LumaLayout.iconButtonSize, 0.5));
+        expect(trackRect.top, closeTo(searchCircleRect.top, 0.5));
+        expect(trackRect.bottom, closeTo(searchCircleRect.bottom, 0.5));
+        expect(trackRect.height, closeTo(searchCircleRect.height, 0.5));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('宽屏内联分段支持键盘 Tab 移动焦点及 Enter/Space 切换视图', (
+      tester,
+    ) async {
+      await _pumpCatalogPage(tester, size: const Size(1280, 800));
+
+      final segmentFinder = find.byKey(
+        const ValueKey('catalog-segment-control'),
+      );
+      bool isSegmentFocused(String label) {
+        final focusElement = tester.element(
+          find
+              .ancestor(
+                of: find.descendant(
+                  of: segmentFinder,
+                  matching: find.text(label),
+                ),
+                matching: find.byType(Focus),
+              )
+              .first,
+        );
+        return FocusManager.instance.primaryFocus?.context == focusElement;
+      }
+
+      // 依次按 Tab 从页头标题经过「全部」移至「电影」，按 Enter 切入电影分段。
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(isSegmentFocused('全部'), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(isSegmentFocused('电影'), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const PageStorageKey('catalog-segment-movies')),
+        findsOneWidget,
+      );
+
+      // 继续按 Tab 移至「电视剧」，按 Space 切入电视剧分段。
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(isSegmentFocused('电视剧'), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const PageStorageKey('catalog-segment-series')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });
@@ -639,6 +846,46 @@ void _setViewport(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _pumpCatalogPage(
+  WidgetTester tester, {
+  required Size size,
+  bool dark = false,
+  double textScale = 1.0,
+}) async {
+  _setViewport(tester, size);
+  final dependencies = AppDependencies(
+    mediaRepository: _RedesignMediaRepository(),
+    catalogRepository: _RedesignCatalogRepository(),
+    connectionService: MockConnectionService(),
+  );
+  addTearDown(dependencies.dispose);
+
+  await tester.pumpWidget(
+    AppScope(
+      dependencies: dependencies,
+      child: MaterialApp(
+        theme: dark ? LumaTheme.dark() : LumaTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: CatalogPage(
+          onOpenCatalog: (_, {heroTag}) {},
+          onOpenPersonalMedia: (_, {heroTag}) {},
+          onOpenSearch: () {},
+          onOpenMovies: (_) {},
+          onOpenSeries: (_) {},
+          onOpenPersonalVideos: (_) {},
+        ),
+      ),
+    ),
+  );
+  await tester.pump(LumaMotion.navigation);
+  await tester.pumpAndSettle();
 }
 
 class _RedesignCatalogRepository implements CatalogRepository {
