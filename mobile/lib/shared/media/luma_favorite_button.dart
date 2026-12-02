@@ -20,10 +20,12 @@ class LumaFavoriteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = tooltip ?? (isFavorite ? '取消收藏' : '收藏');
     final extras = context.luma;
-    // 覆盖层未收藏时用播放器墨色上的近白图标，已收藏点缀品牌琥珀。
+    // 覆盖层与普通按钮统一使用品牌晨光黄表达已收藏，未收藏回退对应前景色。
     final heartColor = overlay
         ? (isFavorite ? LumaColors.brandAmber : extras.onPlayerInk)
-        : Theme.of(context).colorScheme.error;
+        : (isFavorite
+              ? LumaColors.brandAmber
+              : Theme.of(context).colorScheme.onSurfaceVariant);
     final icon = AnimatedSwitcher(
       duration: LumaMotion.forContext(context, LumaMotion.fast),
       switchInCurve: LumaMotion.standard,
@@ -34,7 +36,7 @@ class LumaFavoriteButton extends StatelessWidget {
         key: ValueKey(isFavorite),
         isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
         size: LumaIconSize.inline,
-        color: overlay ? heartColor : null,
+        color: heartColor,
         // 不使用底板仍需与复杂封面分离，细投影只贴合图标轮廓。
         shadows: overlay
             ? [

@@ -103,7 +103,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     required this.isDark,
   });
 
-  /// 桌面端侧栏外壳底色；浅色同 sunken，深色再沉一档以托出主面板轮廓。
+  /// 桌面端侧栏外壳底色；略沉于主面板画布，便于无硬边托出圆角主面板。
   final Color railCanvas;
 
   /// 凹陷层：输入框填充、分段轨道、禁用按钮与中性图标井底色。
@@ -122,14 +122,14 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
   final Color muted;
   final Color faint;
 
-  /// 页面唯一主 CTA 填充色（浅色暖石墨 / 深色暖琥珀）。
+  /// 页面唯一主 CTA 填充色（浅色中性石墨 / 深色晨光琥珀）。
   final Color primaryCta;
   final Color onPrimaryCta;
 
-  /// 播放类主 CTA 上播放三角的图标色（浅色暖琥珀 / 深色深墨）。
+  /// 播放类主 CTA 上播放三角的图标色（浅色晨光琥珀 / 深色中性石墨）。
   final Color playIconOnPrimaryCta;
 
-  /// 进度条、正在播放、开关开启、焦点环与评分星号使用的琥珀强调色。
+  /// 进度条、正在播放、开关开启、焦点环与评分星号使用的晨光强调色。
   final Color accent;
   final Color accentText;
   final Color accentTint;
@@ -137,10 +137,10 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
   /// 列表组内缩进细线（6%–7% 极低存在感）。
   final Color hairline;
 
-  /// 深色 `raised` 表面的极轻 1px 高光边；浅色为透明。
+  /// 深色 `raised` 表面的极轻 1px 高光边（6% 中性白）；浅色为透明。
   final Color raisedBorder;
 
-  /// 桌面浮起主面板边缘微轮廓（深色 5% 白边，浅色透明由阴影承托）。
+  /// 桌面浮起主面板边缘微轮廓（深色 6% 中性白边，浅色透明由阴影承托）。
   final Color panelBorder;
 
   final bool isDark;
@@ -159,7 +159,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     playIconOnPrimaryCta: LumaColors.darkPrimary,
     accent: LumaColors.lightAccent,
     accentText: LumaColors.lightAccentText,
-    accentTint: LumaColors.lightAccent.withValues(alpha: 0.14),
+    accentTint: LumaColors.lightAccent.withValues(alpha: 0.16),
     hairline: LumaColors.lightOnSurface.withValues(alpha: 0.06),
     raisedBorder: Colors.transparent,
     panelBorder: Colors.transparent,
@@ -182,8 +182,8 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     accentText: LumaColors.darkAccentText,
     accentTint: LumaColors.darkAccent.withValues(alpha: 0.16),
     hairline: LumaColors.darkOnSurface.withValues(alpha: 0.07),
-    raisedBorder: LumaColors.darkOnSurface.withValues(alpha: 0.04),
-    panelBorder: LumaColors.darkOnSurface.withValues(alpha: 0.05),
+    raisedBorder: LumaColors.darkOnSurface.withValues(alpha: 0.06),
+    panelBorder: LumaColors.darkOnSurface.withValues(alpha: 0.06),
     isDark: true,
   );
 
@@ -260,12 +260,12 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
   }
 }
 
-/// 轻影两档阴影令牌：浅色使用暖墨弥散阴影（blur ≤ 24, spread = 0），深色一律为空。
+/// 轻影两档阴影令牌：浅色使用中性石墨弥散阴影（blur ≤ 24, spread = 0），深色一律为空。
 @immutable
 class LumaElevation extends ThemeExtension<LumaElevation> {
   const LumaElevation({required this.card, required this.float});
 
-  /// 分组表面与标准卡片的柔和暖阴影。
+  /// 分组表面与标准卡片的柔和中性阴影。
   final List<BoxShadow> card;
 
   /// 圆形浮钮、弹窗/抽屉与桌面浮起面板的轻柔阴影。
@@ -279,9 +279,9 @@ class LumaElevation extends ThemeExtension<LumaElevation> {
         offset: const Offset(0, 1),
       ),
       BoxShadow(
-        color: LumaColors.warmShadow.withValues(alpha: 0.06),
-        blurRadius: 20,
-        offset: const Offset(0, 8),
+        color: LumaColors.warmShadow.withValues(alpha: 0.05),
+        blurRadius: 18,
+        offset: const Offset(0, 6),
       ),
     ],
     float: [
@@ -291,8 +291,8 @@ class LumaElevation extends ThemeExtension<LumaElevation> {
         offset: const Offset(0, 2),
       ),
       BoxShadow(
-        color: LumaColors.warmShadow.withValues(alpha: 0.10),
-        blurRadius: 24,
+        color: LumaColors.warmShadow.withValues(alpha: 0.08),
+        blurRadius: 22,
         offset: const Offset(0, 10),
       ),
     ],

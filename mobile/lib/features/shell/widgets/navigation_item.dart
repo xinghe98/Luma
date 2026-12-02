@@ -19,18 +19,37 @@ Rect lerpNavigationSlots(List<Rect> rects, double t) {
   return Rect.lerp(rects[lower], rects[upper], clamped - lower)!;
 }
 
-/// 选中项背后的琥珀浅底胶囊；外层栏通过合成层平移驱动位移，自身隔离重绘边界。
+/// 选中项背后的中性滑动胶囊；外层栏通过合成层平移驱动位移，自身隔离重绘边界。
+///
+/// 遵循「选中靠高度，进行中靠颜色」：宽屏侧栏（[elevated] 为 true）在浅色下以
+/// `surfaces.raised` 轻浮起承托选中态；窄屏底栏在浅色下使用 `surfaces.sunken` 中性胶囊；
+/// 深色统一使用极淡中性亮底，不借用晨光强调色。
 class NavigationCapsule extends StatelessWidget {
-  const NavigationCapsule({super.key});
+  /// 创建导航选中胶囊；宽屏侧栏传 [elevated] 为 true。
+  const NavigationCapsule({super.key, this.elevated = false});
+
+  /// 是否在浅色模式下采用抬升白底配轻阴影（用于宽屏侧栏 `railCanvas` 底布）。
+  final bool elevated;
+
+  /// 解析当前亮度与布局语义下胶囊使用的背景色，供组件与测试共用。
+  static Color resolveColor(LumaSurfaces surfaces, {bool elevated = false}) {
+    if (surfaces.isDark) {
+      return surfaces.ink.withValues(alpha: 0.10);
+    }
+    return elevated ? surfaces.raised : surfaces.sunken;
+  }
 
   @override
   Widget build(BuildContext context) {
     final surfaces = context.lumaSurfaces;
+    final elevation = context.lumaElevation;
+    final useElevatedLight = elevated && !surfaces.isDark;
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: surfaces.accentTint,
+          color: resolveColor(surfaces, elevated: elevated),
           borderRadius: BorderRadius.circular(LumaRadii.badge),
+          boxShadow: useElevatedLight ? elevation.card : const [],
         ),
       ),
     );
@@ -82,10 +101,7 @@ class _NavigationItemState extends State<NavigationItem> {
     final surfaces = context.lumaSurfaces;
     final destination = widget.destination;
     final selected = widget.selected;
-    final selectedColor = surfaces.isDark
-        ? surfaces.accent
-        : surfaces.accentText;
-    final contentColor = selected ? selectedColor : surfaces.muted;
+    final contentColor = selected ? surfaces.ink : surfaces.muted;
     final overlayOpacity = _pressed
         ? LumaOpacity.pressed
         : _hovered

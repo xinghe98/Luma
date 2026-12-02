@@ -397,11 +397,21 @@ class _HeroInformation extends StatelessWidget {
                 Text(metaParts.join(' · '), style: metaStyle),
               if (metaParts.isNotEmpty && hasRating) Text('·', style: metaStyle),
               if (hasRating)
-                Text(
-                  '★ ${item.communityRating!.toStringAsFixed(1)}',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: surfaces.accentText,
-                    fontWeight: FontWeight.w600,
+                Text.rich(
+                  TextSpan(
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: surfaces.accentText,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: '★',
+                        style: TextStyle(color: surfaces.accent),
+                      ),
+                      TextSpan(
+                        text: ' ${item.communityRating!.toStringAsFixed(1)}',
+                      ),
+                    ],
                   ),
                 ),
             ],

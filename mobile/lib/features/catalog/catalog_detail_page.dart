@@ -421,7 +421,7 @@ class _CatalogDetailPageState extends State<CatalogDetailPage> {
       size: 48,
       variant: LumaIconButtonVariant.floating,
       selected: _favorite,
-      iconColor: _favorite ? LumaColors.lightError : null,
+      iconColor: _favorite ? LumaColors.brandAmber : null,
       onPressed: _savingFavorite ? null : _toggleFavorite,
     );
 

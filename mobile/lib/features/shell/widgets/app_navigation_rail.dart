@@ -152,6 +152,7 @@ class AppNavigationRail extends StatelessWidget {
                       },
                       child: const NavigationCapsule(
                         key: ValueKey('rail-navigation-indicator'),
+                        elevated: true,
                       ),
                     ),
                   ),
@@ -222,7 +223,9 @@ class _RailSearchEntryState extends State<_RailSearchEntry> {
     if (!widget.extended) {
       return Center(
         child: LumaIconButton(
-          variant: LumaIconButtonVariant.surface,
+          variant: widget.selected
+              ? LumaIconButtonVariant.accent
+              : LumaIconButtonVariant.surface,
           icon: Icons.search_rounded,
           tooltip: '搜索',
           selected: widget.selected,
@@ -233,7 +236,10 @@ class _RailSearchEntryState extends State<_RailSearchEntry> {
 
     final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
-    final baseColor = surfaces.isDark ? surfaces.sunken : surfaces.surface;
+    final elevation = context.lumaElevation;
+    final baseColor = widget.selected
+        ? NavigationCapsule.resolveColor(surfaces, elevated: true)
+        : (surfaces.isDark ? surfaces.sunken : surfaces.surface);
     final fillColor = _pressed
         ? Color.alphaBlend(
             surfaces.ink.withValues(alpha: LumaOpacity.pressed),
@@ -245,9 +251,7 @@ class _RailSearchEntryState extends State<_RailSearchEntry> {
             baseColor,
           )
         : baseColor;
-    final contentColor = widget.selected
-        ? (surfaces.isDark ? surfaces.accent : surfaces.accentText)
-        : surfaces.muted;
+    final contentColor = widget.selected ? surfaces.ink : surfaces.muted;
     final radius = BorderRadius.circular(LumaRadii.pill);
     const verticalInset =
         (_searchEntryHeight - _extendedSearchVisualHeight) / 2;
@@ -321,6 +325,9 @@ class _RailSearchEntryState extends State<_RailSearchEntry> {
                             width: LumaStroke.hairline,
                           )
                         : null,
+                    boxShadow: widget.selected && !surfaces.isDark
+                        ? elevation.card
+                        : const [],
                   ),
                   foregroundDecoration: _focused
                       ? BoxDecoration(

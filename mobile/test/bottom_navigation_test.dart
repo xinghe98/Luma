@@ -13,6 +13,7 @@ import 'package:luma/data/mock/mock_media_repository.dart';
 import 'package:luma/data/models/server_profile.dart';
 import 'package:luma/features/shell/app_destination.dart';
 import 'package:luma/features/shell/widgets/adaptive_app_navigation.dart';
+import 'package:luma/features/shell/widgets/navigation_item.dart';
 import 'package:luma/shared/ui/luma_ui.dart';
 
 void main() {
@@ -559,17 +560,19 @@ void main() {
           surfaces.surface,
         ]);
 
-        // 校验胶囊与选中/未选中前景色使用 LumaSurfaces 令牌。
+        // 校验中性胶囊与选中/未选中前景色使用 LumaSurfaces 令牌。
         final indicatorBox = tester.widget<DecoratedBox>(
           find.descendant(
             of: find.byKey(const ValueKey('bottom-navigation-indicator')),
             matching: find.byType(DecoratedBox),
           ),
         );
+        final indicatorDecoration = indicatorBox.decoration as BoxDecoration;
         expect(
-          (indicatorBox.decoration as BoxDecoration).color,
-          surfaces.accentTint,
+          indicatorDecoration.color,
+          NavigationCapsule.resolveColor(surfaces, elevated: false),
         );
+        expect(indicatorDecoration.boxShadow, isEmpty);
         final selectedIcon = tester.widget<Icon>(
           find.descendant(
             of: find.byKey(const ValueKey('bottom-nav-home')),
@@ -582,10 +585,7 @@ void main() {
             matching: find.byType(Icon),
           ),
         );
-        expect(
-          selectedIcon.color,
-          dark ? surfaces.accent : surfaces.accentText,
-        );
+        expect(selectedIcon.color, surfaces.ink);
         expect(unselectedIcon.color, surfaces.muted);
         expect(tester.takeException(), isNull);
       });
@@ -675,6 +675,38 @@ void main() {
             panelRect.bottom,
             closeTo(size.height - LumaLayout.desktopPanelInset, 0.01),
           );
+
+          // 校验宽屏侧栏中性浮起胶囊与选中/未选中图标前景色。
+          final railIndicatorBox = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(const ValueKey('rail-navigation-indicator')),
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final railIndicatorDecoration =
+              railIndicatorBox.decoration as BoxDecoration;
+          expect(
+            railIndicatorDecoration.color,
+            NavigationCapsule.resolveColor(surfaces, elevated: true),
+          );
+          expect(
+            railIndicatorDecoration.boxShadow,
+            dark ? isEmpty : elevation.card,
+          );
+          final railSelectedIcon = tester.widget<Icon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('rail-nav-home')),
+              matching: find.byType(Icon),
+            ),
+          );
+          final railUnselectedIcon = tester.widget<Icon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('rail-nav-videos')),
+              matching: find.byType(Icon),
+            ),
+          );
+          expect(railSelectedIcon.color, surfaces.ink);
+          expect(railUnselectedIcon.color, surfaces.muted);
           expect(tester.takeException(), isNull);
         });
       }

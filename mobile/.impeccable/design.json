@@ -1,22 +1,42 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-07-20T00:00:00+08:00",
+  "generatedAt": "2026-12-02T10:15:00+08:00",
   "title": "Design System: 轻影 Luma",
   "extensions": {
     "colorMeta": {
-      "ink": {"role": "neutral", "displayName": "深夜墨色", "canonical": "#101820", "tonalRamp": ["#101820", "#25303A", "#3D4852", "#57616A", "#727B83", "#90979D", "#B0B5B9", "#D2D5D7"]},
-      "mist": {"role": "primary", "displayName": "雾青", "canonical": "#9DBFC0", "tonalRamp": ["#172829", "#2C4142", "#435B5C", "#5B7677", "#759293", "#90AFB0", "#ADCDCE", "#CCECEC"]},
-      "gold": {"role": "secondary", "displayName": "低饱和金", "canonical": "#D0AA69", "tonalRamp": ["#2D220F", "#4A391B", "#685128", "#886B37", "#A88748", "#CAA55E", "#E6C782", "#F7E6BC"]}
+      "graphite": {
+        "role": "neutral",
+        "displayName": "中性石墨",
+        "canonical": "#18181B",
+        "tonalRamp": ["#0B0B0D", "#0F0F12", "#151518", "#1E1E22", "#28282E", "#55555C", "#A6A6AE", "#EFEFED"]
+      },
+      "gallery": {
+        "role": "surface",
+        "displayName": "清透画廊灰",
+        "canonical": "#F6F6F4",
+        "tonalRamp": ["#E4E4E0", "#EAEAE7", "#EFEFED", "#F6F6F4", "#F9F9F7", "#FCFCFA", "#FDFDFC", "#FFFFFF"]
+      },
+      "sunlight": {
+        "role": "accent",
+        "displayName": "晨光黄",
+        "canonical": "#F5B700",
+        "tonalRamp": ["#3D2F08", "#7A5B00", "#B88900", "#F5B700", "#FFCC33", "#FFE699"]
+      }
     },
     "typographyMeta": {
       "headline": {"displayName": "Headline", "purpose": "页面与区段标题。"},
+      "title": {"displayName": "Title", "purpose": "卡片、工具栏与播放器标题。"},
       "body": {"displayName": "Body", "purpose": "说明、元数据与错误信息。"},
       "label": {"displayName": "Label", "purpose": "按钮、筛选与播放器状态。"}
     },
-    "shadows": [],
+    "shadows": [
+      {"name": "light-card", "value": "0 1px 2px rgba(24,24,27,0.04), 0 6px 18px rgba(24,24,27,0.05)", "purpose": "浅色分组卡片、分段滑块与侧栏浮起胶囊。"},
+      {"name": "light-float", "value": "0 2px 4px rgba(24,24,27,0.04), 0 10px 22px rgba(24,24,27,0.08)", "purpose": "浅色浮层、菜单、弹窗与桌面主面板。"}
+    ],
     "motion": [
-      {"name": "state-fast", "value": "180ms ease-out", "purpose": "控制层、HUD 和图标状态切换。"},
-      {"name": "state-standard", "value": "220ms ease-out", "purpose": "较大表面的显隐。"}
+      {"name": "state-fast", "value": "150ms cubic-bezier(0.05,0.7,0.1,1.0)", "purpose": "按钮交互、滑块与图标状态切换。"},
+      {"name": "state-standard", "value": "200ms cubic-bezier(0.05,0.7,0.1,1.0)", "purpose": "常规表面显隐。"},
+      {"name": "navigation", "value": "220ms cubic-bezier(0.05,0.7,0.1,1.0)", "purpose": "导航胶囊平移与分支切换。"}
     ],
     "breakpoints": [
       {"name": "media-grid-3", "value": "600px"},
@@ -26,15 +46,29 @@
   },
   "components": [],
   "narrative": {
-    "northStar": "安静的家庭放映室",
-    "overview": "轻影的界面服务于私人媒体，不把设计本身变成主角。深蓝黑播放环境降低环境光干扰，雾青色承担交互强调，低饱和金色只用于少量辅助信息。",
-    "keyCharacteristics": ["内容优先的克制层级", "低饱和冷中性色与单一主强调色", "Material 3 的原生可预期控件", "150–250ms 的状态型动效"],
-    "rules": [
-      {"name": "The One Voice Rule", "body": "主强调色只表达操作和状态；非交互装饰不得借用主色。", "section": "colors"},
-      {"name": "The Native Voice Rule", "body": "禁止在按钮、数据和播放器控制上使用展示字体。", "section": "typography"},
-      {"name": "The Flat-by-Default Rule", "body": "静止表面不使用装饰阴影，只有系统浮层和交互反馈允许获得临时层级。", "section": "elevation"}
+    "northStar": "清透画廊中性灰 / 中性石墨放映室",
+    "overview": "轻影的界面服务于私人媒体，不把设计本身变成主角。浅色采用克制中性画廊灰还原照片与海报色彩，深色采用低反光中性石墨承托画面，晨光黄 #F5B700 仅在进度、播放中、收藏、评分星号与焦点处点亮。",
+    "keyCharacteristics": [
+      "清透画廊中性灰与中性石墨放映室四层单调表面阶梯",
+      "选中靠高度、进行中靠颜色的克制分工，无浅色褐色强调字",
+      "14 个自研 Luma* 轻量基础组件层",
+      "150–250ms 的状态型动效"
     ],
-    "dos": ["保持关键触控目标至少 48dp，并提供中文语义标签。", "使用 150–250ms 淡入淡出表达显隐和状态变化。", "让播放器内容占据视觉中心，控制层按需出现。"],
-    "donts": ["使用营销落地页式的大标题和视觉表演。", "使用霓虹紫渐变、玻璃拟态或高饱和色装饰播放器。", "使用冗长、弹跳或纯装饰动画打断观看。", "把关键功能做成只能猜到的手势。"]
+    "rules": [
+      {"name": "The One Voice Rule", "body": "选中靠高度，进行中靠颜色；晨光黄 #F5B700 只承担进行中、开启、焦点、收藏与品牌点缀。", "section": "colors"},
+      {"name": "The One Family Rule", "body": "全端统一使用 MiSans，不引入第二套展示字体。", "section": "typography"},
+      {"name": "Two-Tier Elevation Rule", "body": "浅色使用两档中性石墨柔影，深色零阴影以亮度阶梯和 6% 微高光边建立层级。", "section": "elevation"}
+    ],
+    "dos": [
+      "保持关键触控目标至少 48dp，并提供中文语义标签。",
+      "使用 150–250ms 淡入淡出或平滑位移表达显隐和状态变化。",
+      "让媒体与播放器占据视觉中心，控制层按需出现。"
+    ],
+    "donts": [
+      "用默认 1px 灰线框区分表面层级。",
+      "在浅色模式使用泛黄纸底或压暗棕褐色文字。",
+      "使用霓虹紫渐变、玻璃拟态或高饱和色装饰播放器。",
+      "把关键功能做成只能猜到的手势。"
+    ]
   }
 }

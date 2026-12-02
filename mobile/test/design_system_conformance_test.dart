@@ -80,6 +80,33 @@ void main() {
         );
       }
     });
+
+    test('晨光强调色全站同源，浅色画布保持中性画廊色温', () {
+      expect(LumaColors.darkAccent, LumaColors.brandAmber);
+      expect(LumaColors.lightAccent, LumaColors.brandAmber);
+      expect(LumaColors.darkPrimaryCta, LumaColors.brandAmber);
+      expect(LumaSurfaces.light.playIconOnPrimaryCta, LumaColors.brandAmber);
+
+      // 浅色画廊表面与侧栏底色保持中性低色偏（RGB 通道极差不超过 4）。
+      for (final surface in [
+        LumaColors.lightRailCanvas,
+        LumaColors.lightSunken,
+        LumaColors.lightSurface,
+        LumaColors.lightSurfaceContainer,
+      ]) {
+        final channels = [
+          (surface.r * 255).round(),
+          (surface.g * 255).round(),
+          (surface.b * 255).round(),
+        ];
+        channels.sort();
+        expect(
+          channels.last - channels.first,
+          lessThanOrEqualTo(4),
+          reason: '$surface 应保持清透画廊中性灰而非泛黄纸底',
+        );
+      }
+    });
   });
 
   group('去 Flutter 化与术语规范守卫', () {

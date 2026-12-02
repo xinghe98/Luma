@@ -294,9 +294,10 @@ void main() {
     );
     expect(
       selectedHomeIcon.color,
-      Theme.of(
-        tester.element(find.byKey(const ValueKey('bottom-nav-home'))),
-      ).colorScheme.primary,
+      tester
+          .element(find.byKey(const ValueKey('bottom-nav-home')))
+          .lumaSurfaces
+          .ink,
     );
     expect(
       find.descendant(

@@ -218,10 +218,11 @@ ThemeData applyLumaComponentThemes({
       ),
     ),
     sliderTheme: SliderThemeData(
-      activeTrackColor: scheme.primary,
+      activeTrackColor: isDark ? LumaColors.darkAccent : LumaColors.lightAccent,
       inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.24),
-      thumbColor: scheme.primary,
-      overlayColor: scheme.primary.withValues(alpha: 0.12),
+      thumbColor: isDark ? LumaColors.darkAccent : LumaColors.lightAccent,
+      overlayColor: (isDark ? LumaColors.darkAccent : LumaColors.lightAccent)
+          .withValues(alpha: 0.14),
       trackHeight: 4,
     ),
     dividerTheme: DividerThemeData(
