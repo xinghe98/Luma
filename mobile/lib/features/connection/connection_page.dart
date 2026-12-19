@@ -1,6 +1,7 @@
 // 服务器连接页：托管连接表单控制器、保存表单回填、URL 拆分与提交生命周期。
 // 普通端使用完整画布居中单卡与底部代理分组入口，TV 端委托 TvConnectionLayout 分栏呈现。
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_scope.dart';
 import '../../core/theme.dart';
@@ -128,6 +129,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
     final controller = dependencies.connection;
     final proxy = dependencies.proxy;
     final surfaces = context.lumaSurfaces;
+    // 连接页无顶栏，按当前主题画布亮度同步系统状态栏前景色。
+    final overlayStyle = surfaces.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
     return ListenableBuilder(
       listenable: Listenable.merge([
         controller,
@@ -163,26 +168,29 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   onImport: dependencies.importProxyProfile,
                   onDelete: dependencies.deleteProxyProfile,
                 );
-          return Scaffold(
-            backgroundColor: surfaces.canvas,
-            body: SafeArea(
-              child: TvKeyBindings(
-                child: TvContentFrame(
-                  maxWidth: LumaTvLayout.contentMaxWidth,
-                  child: TvConnectionLayout(
-                    proxyAction: proxyAction,
-                    form: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        connectionForm,
-                        if (restoring) ...[
-                          const SizedBox(height: LumaSpacing.sm),
-                          const LumaBanner(
-                            tone: LumaBannerTone.progress,
-                            title: '正在恢复已保存的服务器连接…',
-                          ),
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlayStyle,
+            child: Scaffold(
+              backgroundColor: surfaces.canvas,
+              body: SafeArea(
+                child: TvKeyBindings(
+                  child: TvContentFrame(
+                    maxWidth: LumaTvLayout.contentMaxWidth,
+                    child: TvConnectionLayout(
+                      proxyAction: proxyAction,
+                      form: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          connectionForm,
+                          if (restoring) ...[
+                            const SizedBox(height: LumaSpacing.sm),
+                            const LumaBanner(
+                              tone: LumaBannerTone.progress,
+                              title: '正在恢复已保存的服务器连接…',
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -190,61 +198,76 @@ class _ConnectionPageState extends State<ConnectionPage> {
             ),
           );
         }
-        return Scaffold(
-          backgroundColor: surfaces.canvas,
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final minHeight = (constraints.maxHeight - LumaSpacing.md * 2)
-                    .clamp(0.0, double.infinity);
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: LumaLayout.pagePaddingH,
-                    vertical: LumaSpacing.md,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minHeight),
-                    child: Center(
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: Scaffold(
+            backgroundColor: surfaces.canvas,
+            body: SafeArea(
+              // 点击空白处收起焦点与软键盘，配合滚动收起优化 iOS 键盘体验。
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final minHeight =
+                        (constraints.maxHeight - LumaSpacing.md * 2).clamp(
+                          0.0,
+                          double.infinity,
+                        );
+                    return SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: LumaLayout.pagePaddingH,
+                        vertical: LumaSpacing.md,
+                      ),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: LumaLayout.formMaxWidth,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const ConnectionBrandHeader(),
-                            const SizedBox(height: LumaSpacing.lg),
-                            connectionForm,
-                            if (restoring) ...[
-                              const SizedBox(height: LumaSpacing.sm),
-                              const LumaBanner(
-                                tone: LumaBannerTone.progress,
-                                title: '正在恢复已保存的服务器连接…',
-                              ),
-                            ],
-                            if (proxy != null) ...[
-                              const SizedBox(height: LumaSpacing.sm),
-                              LumaGroup(
-                                children: [
-                                  VmessProxyTile(
-                                    controller: proxy,
-                                    enabled: dependencies.canConfigureProxy,
-                                    onStart: dependencies.startProxy,
-                                    onStop: dependencies.stopProxy,
-                                    onImport: dependencies.importProxyProfile,
-                                    onDelete: dependencies.deleteProxyProfile,
+                        constraints: BoxConstraints(minHeight: minHeight),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: LumaLayout.formMaxWidth,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const ConnectionBrandHeader(),
+                                const SizedBox(height: LumaSpacing.lg),
+                                connectionForm,
+                                if (restoring) ...[
+                                  const SizedBox(height: LumaSpacing.sm),
+                                  const LumaBanner(
+                                    tone: LumaBannerTone.progress,
+                                    title: '正在恢复已保存的服务器连接…',
                                   ),
                                 ],
-                              ),
-                            ],
-                          ],
+                                if (proxy != null) ...[
+                                  const SizedBox(height: LumaSpacing.sm),
+                                  LumaGroup(
+                                    children: [
+                                      VmessProxyTile(
+                                        controller: proxy,
+                                        enabled: dependencies.canConfigureProxy,
+                                        onStart: dependencies.startProxy,
+                                        onStop: dependencies.stopProxy,
+                                        onImport:
+                                            dependencies.importProxyProfile,
+                                        onDelete:
+                                            dependencies.deleteProxyProfile,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                );
-              },
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         );

@@ -40,7 +40,7 @@ class PlayerSystemUiSession {
   bool get portrait => _portrait;
   bool get canRotate => _canLockOrientation;
 
-  /// 当前会话是否运行在真实 Windows 桌面宿主；Flutter 测试保持移动端路径。
+  /// 当前会话是否运行在真实 Windows 桌面宿主；iOS、Android 与 Flutter 测试均走移动端路径。
   bool get isDesktop =>
       _desktop ??
       (Platform.isWindows && Platform.environment['FLUTTER_TEST'] != 'true');
@@ -48,7 +48,8 @@ class PlayerSystemUiSession {
   /// 当前记录的 Windows 全屏状态；移动端始终为 false。
   bool get fullScreen => _fullScreen;
 
-  /// 进入沉浸模式并按视频方向锁定手机；平板保持系统当前方向。
+  /// 进入沉浸模式并按视频方向锁定手机；平板（含 iPad，shortestSide >= 600）
+  /// 保持系统当前方向，以兼容分屏多任务。
   Future<void> enter({
     required bool portraitVideo,
     required Orientation entryOrientation,
@@ -58,7 +59,8 @@ class PlayerSystemUiSession {
     _entered = true;
     _entryOrientation = entryOrientation;
     _portrait = portraitVideo;
-    // TV 不锁定方向、不进入沉浸模式：系统栏本就不存在，canRotate 恒为 false。
+    // TV、桌面与宽屏平板（含 iPad）不锁定方向；仅手机端启用横竖屏切换，
+    // 系统拒绝或不支持时由 best-effort 异常兜底，不中断播放。
     _canLockOrientation = !television && !isDesktop && shortestSide < 600;
     if (television) return;
     final generation = ++_globalGeneration;

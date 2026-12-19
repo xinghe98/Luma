@@ -26,10 +26,13 @@ Future<void> main() async {
   registerBundledLicenses();
   final deviceProfile = await resolveAppDeviceProfile();
   final imageCache = PaintingBinding.instance.imageCache;
-  final view = WidgetsBinding.instance.platformDispatcher.views.first;
-  final logicalShortestSide =
-      view.physicalSize.shortestSide / view.devicePixelRatio;
-  final isLargeScreen = logicalShortestSide >= 600;
+  final views = WidgetsBinding.instance.platformDispatcher.views;
+  // iOS SceneDelegate 极端冷启动时视图可能尚未挂载或 DPR 尚未就绪，避免直接取 views.first 异常。
+  final isLargeScreen =
+      views.isNotEmpty &&
+      views.first.devicePixelRatio > 0 &&
+      views.first.physicalSize.shortestSide / views.first.devicePixelRatio >=
+          600;
   imageCache.maximumSize = AppWindowController.isWindows ? 200 : 150;
   // Windows 多列和大图预览使用更大缓存；TV 固定 64MB，手机按屏幕大小保留既有边界。
   imageCache.maximumSizeBytes =
@@ -100,7 +103,9 @@ class _LumaAppState extends State<LumaApp> {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      unawaited(widget.dependencies.playerSession.onAppBackgrounded());
+      unawaited(
+        widget.dependencies.playerSession.onAppBackgrounded(state: state),
+      );
     }
   }
 
@@ -311,40 +316,44 @@ class _LaunchBrandOverlayState extends State<_LaunchBrandOverlay>
         else
           widget.child,
         if (_isVisible)
-          Semantics(
-            container: true,
-            label: '轻影正在启动',
-            child: AbsorbPointer(
-              child: FadeTransition(
-                opacity: _exitFade,
-                child: ColoredBox(
-                  color: background,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wide =
-                          constraints.maxWidth >=
-                          LumaLayout.navigationRailBreakpoint;
-                      if (_reducedMotion) {
-                        // 系统减少动画：退化为浅色横版 Logo，与白底保持一致。
-                        return Center(
-                          child: Theme(
-                            data: Theme.of(
-                              context,
-                            ).copyWith(brightness: Brightness.light),
-                            child: BrandMark(
-                              variant: BrandMarkVariant.horizontal,
-                              height: wide ? 180 : 72,
+          // 开屏底色固定为亮色画框白，强制深色状态栏图标，防止暗色模式下状态栏发白不可读。
+          AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.dark,
+            child: Semantics(
+              container: true,
+              label: '轻影正在启动',
+              child: AbsorbPointer(
+                child: FadeTransition(
+                  opacity: _exitFade,
+                  child: ColoredBox(
+                    color: background,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final wide =
+                            constraints.maxWidth >=
+                            LumaLayout.navigationRailBreakpoint;
+                        if (_reducedMotion) {
+                          // 系统减少动画：退化为浅色横版 Logo，与白底保持一致。
+                          return Center(
+                            child: Theme(
+                              data: Theme.of(
+                                context,
+                              ).copyWith(brightness: Brightness.light),
+                              child: BrandMark(
+                                variant: BrandMarkVariant.horizontal,
+                                height: wide ? 180 : 72,
+                              ),
                             ),
+                          );
+                        }
+                        return RepaintBoundary(
+                          child: _SplashAnimation(
+                            wide: wide,
+                            constraints: constraints,
                           ),
                         );
-                      }
-                      return RepaintBoundary(
-                        child: _SplashAnimation(
-                          wide: wide,
-                          constraints: constraints,
-                        ),
-                      );
-                    },
+                      },
+                    ),
                   ),
                 ),
               ),

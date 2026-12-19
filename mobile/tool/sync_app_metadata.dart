@@ -1,4 +1,4 @@
-// 将唯一的应用元数据源同步到 Flutter、Android 和 Windows 构建文件，避免各端显示信息漂移。
+// 将唯一的应用元数据源同步到 Flutter、Android、iOS 和 Windows 构建文件，避免各端显示信息漂移。
 // 仅允许 app_metadata.json 被人工编辑；--check 用于构建前验证生成文件仍是最新状态。
 import 'dart:convert';
 import 'dart:io';
@@ -37,6 +37,8 @@ void main(List<String> arguments) {
     ): _androidStringMetadata(
       metadata,
     ),
+    _join(mobileDirectory.path, 'ios', 'Flutter', 'AppMetadata.xcconfig'):
+        _iosXcconfigMetadata(metadata),
     _join(mobileDirectory.path, 'windows', 'app_metadata.cmake'):
         _windowsCmakeMetadata(metadata),
     _join(
@@ -128,6 +130,7 @@ abstract final class AppMetadata {
   static const displayName = '${_dartString(metadata.displayName)}';
   static const productName = '${_dartString(metadata.productName)}';
   static const androidApplicationId = '${_dartString(metadata.androidApplicationId)}';
+  static const iosBundleId = '${_dartString(metadata.iosBundleId)}';
   static const windowsExecutableName = '${_dartString(metadata.windowsExecutableName)}';
   static const companyName = '${_dartString(metadata.companyName)}';
   static const authorName = '${_dartString(metadata.authorName)}';
@@ -148,6 +151,13 @@ String _androidStringMetadata(_AppMetadata metadata) =>
 <resources>
     <string name="app_name">${_xmlString(metadata.productName)}</string>
 </resources>
+''';
+
+String _iosXcconfigMetadata(_AppMetadata metadata) =>
+    '''${_generatedComment(metadata, '//')}
+LUMA_IOS_BUNDLE_ID=${_xcconfigString(metadata.iosBundleId)}
+LUMA_DISPLAY_NAME=${_xcconfigString(metadata.displayName)}
+LUMA_PRODUCT_NAME=${_xcconfigString(metadata.productName)}
 ''';
 
 String _windowsCmakeMetadata(_AppMetadata metadata) =>
@@ -251,12 +261,20 @@ String _cppString(String value) => value
     .replaceAll('\n', r'\n')
     .replaceAll('\r', r'\r');
 
+String _xcconfigString(String value) {
+  if (value.contains('\n') || value.contains('\r') || value.contains('//')) {
+    throw const FormatException('iOS xcconfig 字段不能包含换行符或 // 注释标记。');
+  }
+  return value;
+}
+
 class _AppMetadata {
   const _AppMetadata({
     required this.projectName,
     required this.displayName,
     required this.productName,
     required this.androidApplicationId,
+    required this.iosBundleId,
     required this.windowsExecutableName,
     required this.companyName,
     required this.authorName,
@@ -269,6 +287,7 @@ class _AppMetadata {
   final String displayName;
   final String productName;
   final String androidApplicationId;
+  final String iosBundleId;
   final String windowsExecutableName;
   final String companyName;
   final String authorName;
@@ -290,6 +309,7 @@ class _AppMetadata {
       displayName: _requiredString(decoded, 'displayName'),
       productName: _requiredString(decoded, 'productName'),
       androidApplicationId: _requiredString(decoded, 'androidApplicationId'),
+      iosBundleId: _requiredString(decoded, 'iosBundleId'),
       windowsExecutableName: _requiredString(decoded, 'windowsExecutableName'),
       companyName: _requiredString(decoded, 'companyName'),
       authorName: _requiredString(decoded, 'authorName'),
@@ -309,6 +329,11 @@ class _AppMetadata {
       r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$',
     ).hasMatch(androidApplicationId)) {
       throw const FormatException('androidApplicationId 不是有效的 Android 应用标识。');
+    }
+    if (!RegExp(
+      r'^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$',
+    ).hasMatch(iosBundleId)) {
+      throw const FormatException('iosBundleId 不是有效的 iOS Bundle Identifier。');
     }
     if (!RegExp(
       r'^[A-Za-z0-9][A-Za-z0-9._-]*$',

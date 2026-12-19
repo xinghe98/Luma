@@ -36,6 +36,18 @@ final class XrayBridge {
   XrayBridge({XrayRawInvoker? rawInvoker})
     : _rawInvoker = rawInvoker ?? _platformInvoke;
 
+  /// 判断指定目标平台是否集成并支持内置 libXray 代理能力。
+  ///
+  /// 当前仅 Android 与 Windows 分发原生代理库；iOS 等其余平台返回 false。
+  static bool isSupportedOn(TargetPlatform platform) =>
+      platform == TargetPlatform.android || platform == TargetPlatform.windows;
+
+  /// 判断当前运行平台是否支持内置 libXray 代理能力。
+  ///
+  /// Web 平台恒为 false；其余平台依据 [defaultTargetPlatform] 判定。
+  static bool get isCurrentPlatformSupported =>
+      !kIsWeb && isSupportedOn(defaultTargetPlatform);
+
   static const supportedMethods = <String>{
     'convertShareLinksToXrayJson',
     'getFreePorts',

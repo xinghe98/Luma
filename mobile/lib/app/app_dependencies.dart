@@ -133,6 +133,7 @@ class AppDependencies {
     );
   }
 
+  /// 按当前运行平台与设备形态装配生产依赖；不支持内置代理的平台将跳过代理控制器装配。
   static AppDependencies create({
     AppDeviceProfile deviceProfile = AppDeviceProfile.standard,
   }) {
@@ -140,15 +141,20 @@ class AppDependencies {
       'LUMA_API_PREFIX',
       defaultValue: ApiClient.defaultApiPrefix,
     );
+    const secureStorage = FlutterSecureStorage();
     final proxyRoute = ProxyRoute();
     final proxyOverrides = ProxyHttpOverrides(proxyRoute)..install();
-    final xrayBridge = XrayBridge();
-    final proxyController = VmessProxyController(
-      store: SecureProxyProfileStore(const FlutterSecureStorage()),
-      parser: VmessProfileParser(xrayBridge),
-      bridge: xrayBridge,
-      route: proxyRoute,
-    );
+    final proxySupported = XrayBridge.isCurrentPlatformSupported;
+    VmessProxyController? proxyController;
+    if (proxySupported) {
+      final xrayBridge = XrayBridge();
+      proxyController = VmessProxyController(
+        store: SecureProxyProfileStore(secureStorage),
+        parser: VmessProfileParser(xrayBridge),
+        bridge: xrayBridge,
+        route: proxyRoute,
+      );
+    }
     final apiSession = ApiSession();
     final mediaRelay = LoopbackMediaRelay(
       createHttpClient: () => proxyOverrides.newClient(),
@@ -165,7 +171,6 @@ class AppDependencies {
       createHttpClient: () => proxyOverrides.newClient(),
     );
     final client = ApiClient(dio, apiPrefix: apiPrefix);
-    const secureStorage = FlutterSecureStorage();
     final credentials = SecureCredentialStore(secureStorage);
     final connectionForms = SecureConnectionFormStore(secureStorage);
     final aliases = SecureServerAliasStore(secureStorage);
@@ -176,7 +181,7 @@ class AppDependencies {
       credentialStore: credentials,
       aliasStore: aliases,
       sourceRepository: sources,
-      activeProxyProfileId: () => proxyController.activeProfileId,
+      activeProxyProfileId: () => proxyController?.activeProfileId,
     );
     return AppDependencies(
       mediaRepository: ApiMediaRepository(client, sources),

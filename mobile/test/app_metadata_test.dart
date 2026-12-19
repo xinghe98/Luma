@@ -15,6 +15,7 @@ void main() {
     expect(AppMetadata.displayName, source['displayName']);
     expect(AppMetadata.productName, source['productName']);
     expect(AppMetadata.androidApplicationId, source['androidApplicationId']);
+    expect(AppMetadata.iosBundleId, source['iosBundleId']);
     expect(AppMetadata.windowsExecutableName, source['windowsExecutableName']);
     expect(AppMetadata.companyName, source['companyName']);
     expect(AppMetadata.authorName, source['authorName']);
@@ -23,5 +24,15 @@ void main() {
       '${AppMetadata.version}+${AppMetadata.buildNumber}',
       source['version'],
     );
+
+    final iosXcconfigFile = File('ios/Flutter/AppMetadata.xcconfig');
+    expect(iosXcconfigFile.existsSync(), isTrue);
+    final iosXcconfig = iosXcconfigFile.readAsStringSync();
+    expect(
+      iosXcconfig,
+      contains('LUMA_IOS_BUNDLE_ID=${source['iosBundleId']}'),
+    );
+    expect(iosXcconfig, contains('LUMA_DISPLAY_NAME=${source['displayName']}'));
+    expect(iosXcconfig, contains('LUMA_PRODUCT_NAME=${source['productName']}'));
   });
 }

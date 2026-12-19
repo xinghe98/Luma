@@ -3,6 +3,7 @@
   "displayName": "轻影",
   "productName": "轻影 Luma",
   "androidApplicationId": "com.xinghe98.luma",
+  "iosBundleId": "com.xinghe98.luma",
   "windowsExecutableName": "luma",
   "companyName": "Luma",
   "authorName": "xinghe98",

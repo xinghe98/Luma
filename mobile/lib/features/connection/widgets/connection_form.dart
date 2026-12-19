@@ -1,6 +1,7 @@
 // 连接表单：承载地址、端口、账号密码输入、传输安全提示与主提交动作。
 // 普通端收入单张无硬框 LumaSurface 并使用 LumaTextField / LumaButton / LumaBanner；
 // TV 端保留 TvTextFieldGate + TvFieldHalo 遥控器浏览闸门与完整焦点链。
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -67,7 +68,7 @@ class _ConnectionFormState extends State<ConnectionForm> {
   FocusNode get _username => _usernameField ??= _createField('username');
   FocusNode get _password => _passwordField ??= _createField('password');
 
-  /// TV 显式 Next 链：地址 → 端口 → 用户名 → 密码 → 提交。
+  /// 显式 Next 链（普通端与 TV 共用）：地址 → 端口 → 用户名 → 密码 → 提交。
   void _submitHost(String value) => _port.requestFocus();
   void _submitPort(String value) => _username.requestFocus();
   void _submitUsername(String value) => _password.requestFocus();
@@ -130,6 +131,12 @@ class _ConnectionFormState extends State<ConnectionForm> {
     final surfaces = context.lumaSurfaces;
     final isLoading = widget.controller.isLoading;
     final inputEnabled = widget.enabled && !isLoading;
+    // iOS 纯数字键盘缺少下一项按键；启用 signed 拉起带 Return/Next 的数字与符号键盘，
+    // 仍由 digitsOnly 过滤器限制只输入数字。
+    final portKeyboardType =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? const TextInputType.numberWithOptions(signed: true)
+        : TextInputType.number;
 
     final hostAndPort = LayoutBuilder(
       builder: (context, constraints) {
@@ -146,6 +153,7 @@ class _ConnectionFormState extends State<ConnectionForm> {
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
+                onSubmitted: _submitHost,
                 errorText: _submitted ? _hostError : null,
               );
         final port = widget.television
@@ -157,9 +165,10 @@ class _ConnectionFormState extends State<ConnectionForm> {
                 label: '端口',
                 hintText: '8080',
                 prefixIcon: Icons.tag_rounded,
-                keyboardType: TextInputType.number,
+                keyboardType: portKeyboardType,
                 textInputAction: TextInputAction.next,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onSubmitted: _submitPort,
                 errorText: _submitted ? _portError : null,
               );
         final minRowWidth = widget.television ? 400.0 : 340.0;
@@ -196,6 +205,7 @@ class _ConnectionFormState extends State<ConnectionForm> {
             textInputAction: TextInputAction.next,
             autocorrect: false,
             enableSuggestions: false,
+            onSubmitted: _submitUsername,
           );
 
     final passwordField = widget.television
@@ -221,9 +231,7 @@ class _ConnectionFormState extends State<ConnectionForm> {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Icon(
-            widget.proxied
-                ? Icons.shield_outlined
-                : Icons.lock_open_rounded,
+            widget.proxied ? Icons.shield_outlined : Icons.lock_open_rounded,
             size: 15,
             color: surfaces.muted,
           ),

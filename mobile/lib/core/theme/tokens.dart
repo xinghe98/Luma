@@ -171,6 +171,12 @@ abstract final class LumaTypography {
   static const fontFamily = 'MiSans';
   static const fontFamilyFallback = <String>['sans-serif'];
 
+  // MiSansVF 为含 wght 轴（150–700，默认 330）的可变字体；iOS CoreText/Impeller 下
+  // 需同时提供 fontVariations，避免各级字重回落到默认轴值。
+  static const _weight400 = <FontVariation>[FontVariation.weight(400)];
+  static const _weight500 = <FontVariation>[FontVariation.weight(500)];
+  static const _weight600 = <FontVariation>[FontVariation.weight(600)];
+
   static TextTheme buildTextTheme(TextTheme base) {
     final themed = base.apply(
       fontFamily: fontFamily,
@@ -181,90 +187,105 @@ abstract final class LumaTypography {
       displayLarge: themed.displayLarge?.copyWith(
         fontSize: 48,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.1,
         letterSpacing: 0,
       ),
       displayMedium: themed.displayMedium?.copyWith(
         fontSize: 40,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.15,
         letterSpacing: 0,
       ),
       displaySmall: themed.displaySmall?.copyWith(
         fontSize: 34,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.2,
         letterSpacing: 0,
       ),
       headlineLarge: themed.headlineLarge?.copyWith(
         fontSize: 30,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.2,
         letterSpacing: 0,
       ),
       headlineMedium: themed.headlineMedium?.copyWith(
         fontSize: 26,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.25,
         letterSpacing: 0,
       ),
       headlineSmall: themed.headlineSmall?.copyWith(
         fontSize: 22,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.3,
         letterSpacing: 0,
       ),
       titleLarge: themed.titleLarge?.copyWith(
         fontSize: 19,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.3,
         letterSpacing: 0,
       ),
       titleMedium: themed.titleMedium?.copyWith(
         fontSize: 16,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.35,
         letterSpacing: 0,
       ),
       titleSmall: themed.titleSmall?.copyWith(
         fontSize: 14,
         fontWeight: FontWeight.w600,
+        fontVariations: _weight600,
         height: 1.4,
         letterSpacing: 0,
       ),
       bodyLarge: themed.bodyLarge?.copyWith(
         fontSize: 16,
         fontWeight: FontWeight.w400,
+        fontVariations: _weight400,
         height: 1.55,
         letterSpacing: 0,
       ),
       bodyMedium: themed.bodyMedium?.copyWith(
         fontSize: 14,
         fontWeight: FontWeight.w400,
+        fontVariations: _weight400,
         height: 1.55,
         letterSpacing: 0,
       ),
       bodySmall: themed.bodySmall?.copyWith(
         fontSize: 12,
         fontWeight: FontWeight.w400,
+        fontVariations: _weight400,
         height: 1.5,
         letterSpacing: 0,
       ),
       labelLarge: themed.labelLarge?.copyWith(
         fontSize: 14,
         fontWeight: FontWeight.w500,
+        fontVariations: _weight500,
         height: 1.3,
         letterSpacing: 0,
       ),
       labelMedium: themed.labelMedium?.copyWith(
         fontSize: 12,
         fontWeight: FontWeight.w500,
+        fontVariations: _weight500,
         height: 1.3,
         letterSpacing: 0,
       ),
       labelSmall: themed.labelSmall?.copyWith(
         fontSize: 11,
         fontWeight: FontWeight.w500,
+        fontVariations: _weight500,
         height: 1.3,
         letterSpacing: 0,
       ),

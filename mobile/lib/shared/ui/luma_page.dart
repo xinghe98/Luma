@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme.dart';
 
@@ -82,7 +83,7 @@ class LumaPageScope extends InheritedWidget {
       sliverHorizontalInsetApplied != oldWidget.sliverHorizontalInsetApplied;
 }
 
-/// 轻影页面统一骨架，提供一致的 `canvas` 底色、安全区、限宽居中与可选滚动刷新。
+/// 轻影页面统一骨架，提供一致的 `canvas` 底色、状态栏前景色同步、安全区、限宽居中与可选滚动刷新。
 ///
 /// 普通页面使用默认构造传入 [child]；可滚动多区块页面使用 [LumaPage.slivers]
 /// 构建 `CustomScrollView`，滚动条保持贴近视口边缘，内容自动按档位居中限宽。
@@ -245,6 +246,11 @@ class LumaPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final surfaces = context.lumaSurfaces;
     final resolvedBg = backgroundColor ?? surfaces.canvas;
+    // 自定义顶栏不自动同步系统状态栏样式，按实际页面底色亮度显式声明图标反色。
+    final overlayStyle =
+        ThemeData.estimateBrightnessForColor(resolvedBg) == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
 
     Widget content = LayoutBuilder(
       builder: (context, constraints) {
@@ -266,11 +272,14 @@ class LumaPage extends StatelessWidget {
       content = SafeArea(bottom: bottomBar == null, child: content);
     }
 
-    return Scaffold(
-      backgroundColor: resolvedBg,
-      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      body: LumaPageScope(maxWidth: _effectiveMaxWidth, child: content),
-      bottomNavigationBar: bottomBar,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: resolvedBg,
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+        body: LumaPageScope(maxWidth: _effectiveMaxWidth, child: content),
+        bottomNavigationBar: bottomBar,
+      ),
     );
   }
 }

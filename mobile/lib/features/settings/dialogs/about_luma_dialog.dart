@@ -1,5 +1,6 @@
-// 关于轻影弹层与 TV 开源许可页：普通端使用 showLumaSheet 呈现应用与字体/源码声明，
-// 开源许可入口在普通端沿用系统 showLicensePage，TV 端进入支持方向键滚动的独立许可页并在返回时恢复焦点。
+// 关于轻影弹层与 TV 开源许可页：普通端使用 showLumaSheet 呈现应用与字体声明（仅在支持内置代理的
+// 平台展示 Xray-core 源码声明），开源许可入口在普通端沿用系统 showLicensePage，TV 端进入支持方向键
+// 滚动的独立许可页并在返回时恢复焦点。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../../../app/app_metadata.g.dart';
 import '../../../app/app_scope.dart';
 import '../../../core/theme.dart';
+import '../../../data/proxy/xray_bridge.dart';
 import '../../../shared/branding/brand_mark.dart';
 import '../../../shared/interaction/tv_key_bindings.dart';
 import '../../../shared/ui/luma_ui.dart';
@@ -44,8 +46,7 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
     debugLabel: 'about-license-button',
   );
 
-  double get _focusStroke =>
-      widget.isTelevision ? LumaTvLayout.focusStroke : 2;
+  double get _focusStroke => widget.isTelevision ? LumaTvLayout.focusStroke : 2;
 
   @override
   void dispose() {
@@ -96,6 +97,7 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
+    final proxySupported = XrayBridge.isCurrentPlatformSupported;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,12 +128,14 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
           '界面字体采用 MiSans，版权归小米科技有限责任公司所有。',
           style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
-        const SizedBox(height: LumaSpacing.sm),
-        Text(
-          'Xray-core v26.7.28 源码：'
-          'https://github.com/XTLS/Xray-core/tree/v26.7.28',
-          style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
-        ),
+        if (proxySupported) ...[
+          const SizedBox(height: LumaSpacing.sm),
+          Text(
+            'Xray-core v26.7.28 源码：'
+            'https://github.com/XTLS/Xray-core/tree/v26.7.28',
+            style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
+          ),
+        ],
       ],
     );
     return Column(
@@ -144,7 +148,9 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
         ),
         const SizedBox(height: LumaSpacing.md),
         // TV：说明文字放可聚焦滚动区域，方向键可滚动到边界后移出。
-        widget.isTelevision ? TvScrollableDetailRegion(child: content) : content,
+        widget.isTelevision
+            ? TvScrollableDetailRegion(child: content)
+            : content,
         const SizedBox(height: LumaSpacing.lg),
         Wrap(
           alignment: WrapAlignment.end,
@@ -164,8 +170,9 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
                     context: context,
                     applicationName: AppMetadata.displayName,
                     applicationVersion: AppMetadata.version,
-                    applicationLegalese:
-                        'libXray v26.7.28 · Xray-core v26.7.28',
+                    applicationLegalese: proxySupported
+                        ? 'libXray v26.7.28 · Xray-core v26.7.28'
+                        : AppMetadata.copyright,
                   );
                 }
               },

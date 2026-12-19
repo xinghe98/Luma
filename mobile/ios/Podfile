@@ -1,0 +1,55 @@
+# 管理 iOS CocoaPods 依赖并统一最低系统版本，供 Flutter 构建链路与 Xcode Runner 工程共用。
+# 依赖 Flutter/Generated.xcconfig 中的 FLUTTER_ROOT 与 Flutter podhelper.rb；手动 pod install 前需先运行 flutter pub get。
+platform :ios, '14.0'
+
+# 禁用 CocoaPods 同步统计上报，避免拖慢本地构建与 CI。
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+# 从 Generated.xcconfig 解析 Flutter SDK 根目录，供后续加载 podhelper.rb。
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+  use_modular_headers!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  minimum_ios_version = Gem::Version.new('14.0')
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+    # 统一抬升过低的 Pod 部署目标（如 media_kit 的 iOS 9.0），避免 Xcode 15/16 编译告警或失败。
+    target.build_configurations.each do |config|
+      current_target = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_s
+      if current_target.empty? || !Gem::Version.correct?(current_target) ||
+         Gem::Version.new(current_target) < minimum_ios_version
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '14.0'
+      end
+    end
+  end
+end

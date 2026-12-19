@@ -19,18 +19,24 @@ class PlayerSessionController extends ChangeNotifier {
     ValueChanged<String?>? onCatalogInvalidated,
     MediaRequestRouter? mediaRequestRouter,
     bool preferDirectHardwareDecoding = false,
+    @visibleForTesting
+    PlayerController Function(MediaItem item, {bool startFromBeginning})?
+    debugPlayerFactory,
   }) : _media = media,
        _apiSession = apiSession,
        _preferDirectHardwareDecoding = preferDirectHardwareDecoding,
        _mediaRequestRouter =
            mediaRequestRouter ?? const DirectMediaRequestRouter(),
-       _onCatalogInvalidated = onCatalogInvalidated;
+       _onCatalogInvalidated = onCatalogInvalidated,
+       _debugPlayerFactory = debugPlayerFactory;
 
   final MediaController _media;
   final ApiSession _apiSession;
   final MediaRequestRouter _mediaRequestRouter;
   final bool _preferDirectHardwareDecoding;
   final ValueChanged<String?>? _onCatalogInvalidated;
+  final PlayerController Function(MediaItem item, {bool startFromBeginning})?
+  _debugPlayerFactory;
   PlayerController? _player;
   bool _minimized = false;
   bool _miniSurfaceMounted = false;
@@ -53,10 +59,23 @@ class PlayerSessionController extends ChangeNotifier {
     if (!mounted) _notifySafely();
   }
 
-  /// 应用退到后台且当前处于悬浮小窗模式时保存播放进度。
-  Future<void> onAppBackgrounded() async {
+  /// 应用进入非活跃或后台且当前处于悬浮小窗模式时保存播放进度。
+  ///
+  /// 在 iOS 真正退后台（[AppLifecycleState.paused] 或
+  /// [AppLifecycleState.detached]）时同时暂停播放，防止后台 OpenGL ES 渲染被
+  /// 系统强杀，并保持控制器播放状态与进度一致；未传 [state] 或其他平台仅持久化进度。
+  Future<void> onAppBackgrounded({AppLifecycleState? state}) async {
     final active = _player;
     if (!minimized || active == null) return;
+    final shouldPauseOnIosBackground =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached);
+    if (shouldPauseOnIosBackground) {
+      await active.pause(revealControls: false);
+      return;
+    }
     await active.persistProgress();
   }
 
@@ -78,14 +97,19 @@ class PlayerSessionController extends ChangeNotifier {
       // 新媒体的启动不等待旧解码器的网络进度同步。
       _shutdownAndInvalidate(active);
     }
-    final player = PlayerController(
-      item: item,
-      media: _media,
-      apiSession: _apiSession,
-      mediaRequestRouter: _mediaRequestRouter,
-      startFromBeginning: startFromBeginning,
-      preferDirectHardwareDecoding: _preferDirectHardwareDecoding,
-    );
+    final player =
+        _debugPlayerFactory?.call(
+          item,
+          startFromBeginning: startFromBeginning,
+        ) ??
+        PlayerController(
+          item: item,
+          media: _media,
+          apiSession: _apiSession,
+          mediaRequestRouter: _mediaRequestRouter,
+          startFromBeginning: startFromBeginning,
+          preferDirectHardwareDecoding: _preferDirectHardwareDecoding,
+        );
     _player = player;
     _minimized = false;
     player.start();

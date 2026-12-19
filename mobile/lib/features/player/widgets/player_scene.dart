@@ -119,6 +119,8 @@ class PlayerScene extends StatelessWidget {
                   child: PlayerVideoSurface(
                     controller: controller,
                     attachVideo: attachVideo,
+                    // 移动端全屏播放保持屏幕常亮防锁屏，桌面端维持系统休眠策略。
+                    keepAwake: !isDesktop,
                   ),
                 ),
                 PlayerGestureLayer(

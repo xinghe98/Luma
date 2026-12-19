@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/app_scope.dart';
@@ -195,6 +197,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
@@ -207,7 +211,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         unawaited(_controller?.pause(revealControls: false));
         return;
       }
-      unawaited(_controller?.persistProgress());
+      if (_isIos &&
+          (state == AppLifecycleState.paused ||
+              state == AppLifecycleState.detached)) {
+        // iOS 退后台必须停止解码与 OpenGL ES 渲染以防系统强杀；
+        // pause 内部在播放转暂停时会保存进度，inactive 阶段仅持久化不打断播放。
+        unawaited(_controller?.pause(revealControls: false));
+      } else {
+        unawaited(_controller?.persistProgress());
+      }
       unawaited(_interaction?.restoreDeviceState());
     } else if (state == AppLifecycleState.resumed) {
       // TV 保持暂停，等待用户确认键继续；不自动恢复设备状态轮询。
@@ -224,11 +236,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final systemUi = _systemUi;
     final extras = context.luma;
     if (controller == null || interaction == null) {
-      return _PlayerRouteLoadingState(
-        loading: _loading,
-        error: _loadError,
-        onRetry: _loadMedia,
-        isTelevision: _isTelevision,
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: _PlayerRouteLoadingState(
+          loading: _loading,
+          error: _loadError,
+          onRetry: _loadMedia,
+          isTelevision: _isTelevision,
+        ),
       );
     }
     Widget buildScene() => PlayerScene(
@@ -254,25 +269,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ? _handleTvBack
           : null,
     );
-    return Scaffold(
-      backgroundColor: extras.playerInk,
-      body: _PlayerPopGuard(
-        controller: controller,
-        minimizing: _minimizing,
-        onPopped: () {
-          // 手势返回触发出栈即刻恢复进入前方向与系统栏，不等 300ms 退场动画结束。
-          unawaited(_systemUi?.exit());
-          unawaited(_session?.close());
-        },
-        // TV 返回由单一 PopScope 状态判定分层处理，与键盘 Escape 共用逻辑。
-        television: _isTelevision,
-        onBackRequested: _handleTvBack,
-        child: session == null
-            ? buildScene()
-            : ListenableBuilder(
-                listenable: session,
-                builder: (_, _) => buildScene(),
-              ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: extras.playerInk,
+        body: _PlayerPopGuard(
+          controller: controller,
+          minimizing: _minimizing,
+          onPopped: () {
+            // 手势返回触发出栈即刻恢复进入前方向与系统栏，不等 300ms 退场动画结束。
+            unawaited(_systemUi?.exit());
+            unawaited(_session?.close());
+          },
+          // TV 返回由单一 PopScope 状态判定分层处理，与键盘 Escape 共用逻辑。
+          television: _isTelevision,
+          onBackRequested: _handleTvBack,
+          child: session == null
+              ? buildScene()
+              : ListenableBuilder(
+                  listenable: session,
+                  builder: (_, _) => buildScene(),
+                ),
+        ),
       ),
     );
   }
@@ -370,6 +388,7 @@ class _PlayerRouteLoadingState extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: extras.playerInk,
         foregroundColor: extras.onPlayerInk,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         leading: canPop
             ? null
             : BackButton(
