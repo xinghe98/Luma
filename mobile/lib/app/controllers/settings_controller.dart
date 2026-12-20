@@ -5,19 +5,23 @@ import 'package:flutter/material.dart';
 import '../../core/extensions.dart';
 import '../../data/models/api_scan.dart';
 import '../../data/repositories/scan_repository.dart';
+import '../../data/repositories/source_repository.dart';
 import '../../data/storage/theme_preference_store.dart';
 
 class SettingsController extends ChangeNotifier {
   SettingsController({
     ScanRepository? scanRepository,
+    SourceRepository? sourceRepository,
     ThemePreferenceStore? themeStore,
     this.scanPollInterval = const Duration(seconds: 1),
     this.initialThemeMode = ThemeMode.system,
   }) : _scanRepository = scanRepository,
+       _sourceRepository = sourceRepository,
        _themeStore = themeStore,
        _themeMode = initialThemeMode;
 
   final ScanRepository? _scanRepository;
+  final SourceRepository? _sourceRepository;
   final ThemePreferenceStore? _themeStore;
   final Duration scanPollInterval;
 
@@ -29,6 +33,7 @@ class SettingsController extends ChangeNotifier {
   int _scanGeneration = 0;
   int _scanDiscoveredCount = 0;
   List<ScanJob> _scanJobs = const [];
+  Map<String, String> _sourceNames = const {};
 
   ThemeMode get themeMode => _themeMode;
   double get cacheSizeMb =>
@@ -53,7 +58,9 @@ class SettingsController extends ChangeNotifier {
       return '正在完成扫描';
     }
     if (_scanJobs.any((job) => job.status == 'interrupted')) return '扫描已中断';
-    if (_scanJobs.any((job) => job.status != 'completed')) return '扫描失败';
+    final hasCompleted = _scanJobs.any((job) => job.status == 'completed');
+    final hasFailed = _scanJobs.any((job) => job.status != 'completed');
+    if (hasFailed) return hasCompleted ? '部分完成' : '扫描失败';
     if (_processing.failed > 0) return '完成但有错误';
     return '已就绪';
   }
@@ -87,7 +94,7 @@ class SettingsController extends ChangeNotifier {
 
   bool get hasScanProblem =>
       _scanError != null ||
-      _scanJobs.any((job) => job.status == 'interrupted') ||
+      (!isScanning && _scanJobs.any((job) => job.status != 'completed')) ||
       _processing.failed > 0 ||
       _metadata.failed > 0;
 
@@ -152,6 +159,8 @@ class SettingsController extends ChangeNotifier {
       if (generation != _scanGeneration) return;
       _scanJobs = jobs;
       if (jobs.isEmpty) return;
+      await _refreshSourceNames(generation);
+      if (generation != _scanGeneration) return;
       final interrupted = jobs.where((job) => job.status == 'interrupted');
       if (interrupted.isNotEmpty) {
         _scanError = '扫描因服务器重启中断，请重新扫描';
@@ -187,6 +196,7 @@ class SettingsController extends ChangeNotifier {
     _scanError = null;
     _scanDiscoveredCount = 0;
     notifyListeners();
+    var started = false;
     try {
       final jobs = await _scanRepository!.startAll();
       if (generation != _scanGeneration) return;
@@ -197,6 +207,9 @@ class SettingsController extends ChangeNotifier {
         return;
       }
       _scanJobs = jobs;
+      await _refreshSourceNames(generation);
+      if (generation != _scanGeneration) return;
+      started = true;
       await _pollJobs(
         jobs.map((job) => job.id).toList(),
         onComplete,
@@ -205,7 +218,10 @@ class SettingsController extends ChangeNotifier {
     } on Object catch (error) {
       if (generation != _scanGeneration) return;
       _scanProgress = null;
-      _scanError = presentUserError(error, fallback: '扫描启动失败');
+      _scanError = presentUserError(
+        error,
+        fallback: started ? '读取扫描状态失败' : '扫描启动失败',
+      );
       notifyListeners();
     }
   }
@@ -235,19 +251,20 @@ class SettingsController extends ChangeNotifier {
         rethrow;
       }
       if (activeGeneration != _scanGeneration) return;
-      _scanJobs = [...retainedJobs, ...jobs];
-      _scanDiscoveredCount = jobs.fold(
+      final mergedJobs = [...retainedJobs, ...jobs];
+      _scanJobs = mergedJobs;
+      _scanDiscoveredCount = mergedJobs.fold(
         0,
         (total, job) => total + job.discoveredCount,
       );
       _scanProgress = _averageProgress(jobs);
       notifyListeners();
       if (jobs.every((job) => !_requiresPolling(job))) {
-        final completedJobs = [...retainedJobs, ...jobs];
-        _applyCompletedErrors(completedJobs);
+        _applyCompletedErrors(mergedJobs);
         _scanProgress = null;
         notifyListeners();
-        if (completedJobs.every((job) => job.status == 'completed')) {
+        // 只要至少有一个媒体源扫描完成，就刷新媒体与作品缓存，避免单源离线阻塞其余结果可见。
+        if (mergedJobs.any((job) => job.status == 'completed')) {
           onComplete?.call();
         }
         return;
@@ -261,6 +278,7 @@ class SettingsController extends ChangeNotifier {
     _scanError = null;
     _scanDiscoveredCount = 0;
     _scanJobs = const [];
+    _sourceNames = const {};
     notifyListeners();
   }
 
@@ -365,6 +383,27 @@ class SettingsController extends ChangeNotifier {
             job.metadata.status == 'running');
   }
 
+  Future<void> _refreshSourceNames(int generation) async {
+    final repository = _sourceRepository;
+    if (repository == null) return;
+    try {
+      // startAll/latestAll 已刷新会话缓存，此处通常直接命中内存，失败不影响扫描状态呈现。
+      final sources = await repository.list();
+      if (generation != _scanGeneration) return;
+      _sourceNames = {
+        for (final source in sources)
+          if (source.name.trim().isNotEmpty) source.id: source.name.trim(),
+      };
+    } on Object {
+      // 忽略名称读取失败，回退为无前缀错误文案。
+    }
+  }
+
+  String _sourcePrefix(String sourceId) {
+    final name = _sourceNames[sourceId];
+    return name == null || name.isEmpty ? '' : '$name：';
+  }
+
   void _applyCompletedErrors(List<ScanJob> jobs) {
     final interrupted = jobs.any((job) => job.status == 'interrupted');
     if (interrupted) {
@@ -372,17 +411,29 @@ class SettingsController extends ChangeNotifier {
       return;
     }
     final messages = <String>[];
+    var completedCount = 0;
     for (final job in jobs) {
-      if (job.status != 'completed') {
-        messages.add(job.errorMessage ?? job.status);
-      } else if (job.processing.status == 'completed_with_errors') {
-        messages.add('${job.processing.failed} 个媒体处理失败');
+      final prefix = _sourcePrefix(job.sourceId);
+      if (job.status == 'completed') {
+        completedCount++;
+        if (job.processing.status == 'completed_with_errors') {
+          messages.add('$prefix${job.processing.failed} 个媒体处理失败');
+        }
+      } else {
+        messages.add('$prefix${job.errorMessage ?? job.status}');
       }
       if (job.metadata.failed > 0) {
-        messages.add('${job.metadata.failed} 部影视资料匹配失败');
+        messages.add('$prefix${job.metadata.failed} 部影视资料匹配失败');
       }
     }
-    _scanError = messages.isEmpty ? null : messages.join('；');
+    if (messages.isEmpty) {
+      _scanError = null;
+      return;
+    }
+    final detail = messages.join('；');
+    _scanError = completedCount > 0 && completedCount < jobs.length
+        ? '已完成 $completedCount/${jobs.length} 个媒体源；$detail'
+        : detail;
   }
 
   @override

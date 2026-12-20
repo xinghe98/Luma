@@ -15,8 +15,10 @@ import 'package:luma/data/models/media_types.dart';
 import 'package:luma/data/models/media_item.dart';
 import 'package:luma/data/models/server_profile.dart';
 import 'package:luma/data/models/api_scan.dart';
+import 'package:luma/data/models/api_source.dart';
 import 'package:luma/data/models/api_tag.dart';
 import 'package:luma/data/repositories/scan_repository.dart';
+import 'package:luma/data/repositories/source_repository.dart';
 import 'package:luma/data/storage/credential_store.dart';
 import 'package:luma/data/storage/server_alias_store.dart';
 import 'package:luma/data/services/connection_service.dart';
@@ -557,6 +559,79 @@ void main() {
     expect(controller.isScanning, isFalse);
     expect(controller.scanError, contains('2 个媒体处理失败'));
   });
+
+  test(
+    'partial scan completion reports failed source name and still completes',
+    () async {
+      final controller = SettingsController(
+        scanRepository: _PartialScanRepository(),
+        sourceRepository: _FakeSourceNameRepository(const {
+          'source-ok': '电影盘',
+          'source-offline': '旧硬盘',
+        }),
+        scanPollInterval: const Duration(milliseconds: 1),
+      );
+      final completed = Completer<void>();
+      controller.startScan(onComplete: completed.complete);
+      await completed.future;
+      expect(controller.isScanning, isFalse);
+      expect(controller.scanStatusLabel, '部分完成');
+      expect(controller.hasScanProblem, isTrue);
+      expect(controller.scanError, '已完成 1/2 个媒体源；旧硬盘：媒体源当前不可访问');
+      expect(controller.scanDiscoveredCount, 3);
+    },
+  );
+
+  test(
+    'all-failed scan keeps failure label with source name and skips completion',
+    () async {
+      final repo = _OfflineOnlyScanRepository();
+      final controller = SettingsController(
+        scanRepository: repo,
+        sourceRepository: _FakeSourceNameRepository(const {
+          'source-offline': '旧硬盘',
+        }),
+        scanPollInterval: const Duration(milliseconds: 1),
+      );
+      var completedCalled = false;
+      final done = Completer<void>();
+      controller.addListener(() {
+        if (!controller.isScanning &&
+            controller.scanError != null &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      });
+      controller.startScan(onComplete: () => completedCalled = true);
+      await done.future;
+      expect(controller.scanStatusLabel, '扫描失败');
+      expect(controller.hasScanProblem, isTrue);
+      expect(controller.scanError, '旧硬盘：媒体源当前不可访问');
+      expect(completedCalled, isFalse);
+    },
+  );
+
+  test(
+    'polling failure after start uses status-read fallback message',
+    () async {
+      final controller = SettingsController(
+        scanRepository: _PollFailingScanRepository(),
+        scanPollInterval: const Duration(milliseconds: 1),
+      );
+      final done = Completer<void>();
+      controller.addListener(() {
+        if (!controller.isScanning &&
+            controller.scanError != null &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      });
+      controller.startScan();
+      await done.future;
+      expect(controller.scanError, '读取扫描状态失败');
+      expect(controller.scanStatusLabel, '扫描失败');
+    },
+  );
 
   test('server aliases are local and can return to the hostname', () async {
     final aliases = _MemoryAliasStore();
@@ -1123,4 +1198,132 @@ class _CountingScanRepository implements ScanRepository {
 
   @override
   Future<List<ScanJob>> startAll() => throw UnimplementedError();
+}
+
+ScanJob _scanJob({
+  required String id,
+  required String sourceId,
+  required String status,
+  int discovered = 0,
+  String? errorCode,
+  String? errorMessage,
+}) => ScanJob(
+  id: id,
+  sourceId: sourceId,
+  status: status,
+  phase: status == 'completed' ? 'completed' : 'finished',
+  discoveredCount: discovered,
+  processedCount: discovered,
+  failedCount: status == 'failed' ? 1 : 0,
+  startedAt: DateTime(2026),
+  finishedAt: status == 'pending' || status == 'running'
+      ? null
+      : DateTime(2026),
+  errorCode: errorCode,
+  errorMessage: errorMessage,
+  createdAt: DateTime(2026),
+  updatedAt: DateTime(2026),
+  processing: ProcessingSummary(
+    status: 'completed',
+    total: discovered,
+    discovered: 0,
+    probing: 0,
+    thumbnailing: 0,
+    ready: discovered,
+    failed: 0,
+  ),
+);
+
+class _FakeSourceNameRepository implements SourceRepository {
+  _FakeSourceNameRepository(this._names);
+
+  final Map<String, String> _names;
+
+  @override
+  Future<Source?> find(String id) async => null;
+
+  @override
+  Future<List<Source>> list({bool refresh = false}) async => [
+    for (final entry in _names.entries)
+      Source(
+        id: entry.key,
+        name: entry.value,
+        type: 'local',
+        libraryKind: 'movies',
+        enabled: true,
+        status: 'online',
+        lastScanId: null,
+        lastSeenAt: null,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+  ];
+}
+
+class _PartialScanRepository implements ScanRepository {
+  @override
+  Future<ScanJob> get(String id) async => id == 'job-ok'
+      ? _scanJob(
+          id: 'job-ok',
+          sourceId: 'source-ok',
+          status: 'completed',
+          discovered: 3,
+        )
+      : _scanJob(
+          id: 'job-offline',
+          sourceId: 'source-offline',
+          status: 'failed',
+          errorCode: 'SOURCE_OFFLINE',
+          errorMessage: '媒体源当前不可访问',
+        );
+
+  @override
+  Future<ScanJob?> latest() async => null;
+
+  @override
+  Future<List<ScanJob>> latestAll() async => const [];
+
+  @override
+  Future<List<ScanJob>> startAll() async => [
+    _scanJob(id: 'job-ok', sourceId: 'source-ok', status: 'pending'),
+    _scanJob(id: 'job-offline', sourceId: 'source-offline', status: 'pending'),
+  ];
+}
+
+class _OfflineOnlyScanRepository implements ScanRepository {
+  @override
+  Future<ScanJob> get(String id) async => _scanJob(
+    id: 'job-offline',
+    sourceId: 'source-offline',
+    status: 'failed',
+    errorCode: 'SOURCE_OFFLINE',
+    errorMessage: '媒体源当前不可访问',
+  );
+
+  @override
+  Future<ScanJob?> latest() async => null;
+
+  @override
+  Future<List<ScanJob>> latestAll() async => const [];
+
+  @override
+  Future<List<ScanJob>> startAll() async => [
+    _scanJob(id: 'job-offline', sourceId: 'source-offline', status: 'pending'),
+  ];
+}
+
+class _PollFailingScanRepository implements ScanRepository {
+  @override
+  Future<ScanJob> get(String id) async => throw StateError('boom');
+
+  @override
+  Future<ScanJob?> latest() async => null;
+
+  @override
+  Future<List<ScanJob>> latestAll() async => const [];
+
+  @override
+  Future<List<ScanJob>> startAll() async => [
+    _scanJob(id: 'job-1', sourceId: 'source-1', status: 'running'),
+  ];
 }

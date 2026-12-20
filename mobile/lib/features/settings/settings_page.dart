@@ -215,10 +215,13 @@ class _SettingsPageState extends State<SettingsPage> {
                                           dependencies.catalog.invalidateAll();
                                           await dependencies.media.refresh();
                                           if (!context.mounted) return;
-                                          context.showLumaSnack(
-                                            '扫描与影视资料匹配完成，发现 '
-                                            '${settings.scanDiscoveredCount} 个媒体文件',
-                                          );
+                                          final message =
+                                              settings.hasScanProblem
+                                              ? settings.scanError ??
+                                                    settings.scanStatusLabel
+                                              : '扫描与影视资料匹配完成，发现 '
+                                                    '${settings.scanDiscoveredCount} 个媒体文件';
+                                          context.showLumaSnack(message);
                                         },
                                       )
                                     : null,

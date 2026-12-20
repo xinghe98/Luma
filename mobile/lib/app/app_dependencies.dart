@@ -210,6 +210,7 @@ class AppDependencies {
       apiSession: apiSession,
       settingsController: SettingsController(
         scanRepository: ApiScanRepository(client, sources),
+        sourceRepository: sources,
         themeStore: SecureThemePreferenceStore(secureStorage),
         initialThemeMode: deviceProfile.isTelevision
             ? ThemeMode.dark

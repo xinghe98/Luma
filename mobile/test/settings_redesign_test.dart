@@ -5,12 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:luma/app/app_dependencies.dart';
 import 'package:luma/app/app_scope.dart';
+import 'package:luma/app/controllers/settings_controller.dart';
 import 'package:luma/core/theme.dart';
 import 'package:luma/data/mock/mock_connection_service.dart';
 import 'package:luma/data/mock/mock_media_repository.dart';
 import 'package:luma/data/models/api_access.dart';
 import 'package:luma/data/models/api_managed_source.dart';
+import 'package:luma/data/models/api_scan.dart';
 import 'package:luma/data/models/api_source.dart';
+import 'package:luma/data/models/api_tag.dart';
+import 'package:luma/data/models/media_item.dart';
+import 'package:luma/data/models/media_types.dart';
 import 'package:luma/data/models/server_profile.dart';
 import 'package:luma/data/proxy/proxy_profile_store.dart';
 import 'package:luma/data/proxy/proxy_route.dart';
@@ -18,6 +23,7 @@ import 'package:luma/data/proxy/vmess_proxy_controller.dart';
 import 'package:luma/data/proxy/vmess_proxy_profile.dart';
 import 'package:luma/data/proxy/xray_bridge.dart';
 import 'package:luma/data/repositories/access_repository.dart';
+import 'package:luma/data/repositories/scan_repository.dart';
 import 'package:luma/data/repositories/source_repository.dart';
 import 'package:luma/data/storage/theme_preference_store.dart';
 import 'package:luma/features/settings/access/access_management_page.dart';
@@ -179,6 +185,52 @@ void main() {
       expect(find.text('外观'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final (label, size, theme) in [
+      ('手机浅色', const Size(390, 844), LumaTheme.light()),
+      ('宽屏深色', const Size(1280, 800), LumaTheme.dark()),
+    ]) {
+      testWidgets('$label 部分媒体源离线时设置页展示「部分完成」、源名并刷新媒体库', (tester) async {
+        _setViewport(tester, size);
+        final mediaRepo = _CountingRefreshMediaRepository();
+        final sources = _FakeMutableSourceRepository([
+          _sampleSource(id: 'source-ok', name: '家庭影片'),
+          _sampleSource(id: 'source-offline', name: '旧硬盘', status: 'offline'),
+        ]);
+        final settings = SettingsController(
+          scanRepository: _PartialScanRepository(),
+          sourceRepository: sources,
+          scanPollInterval: const Duration(milliseconds: 10),
+        );
+        final dependencies = _createDependencies(
+          mediaRepository: mediaRepo,
+          sources: sources,
+          settingsController: settings,
+        );
+        addTearDown(dependencies.dispose);
+
+        await tester.pumpWidget(
+          AppScope(
+            dependencies: dependencies,
+            child: MaterialApp(theme: theme, home: const SettingsPage()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('手动扫描'));
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.pumpAndSettle();
+
+        expect(find.text('部分完成'), findsOneWidget);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(
+          find.text('已完成 1/2 个媒体源；旧硬盘：媒体源当前不可访问'),
+          findsNWidgets(2),
+        );
+        expect(mediaRepo.refreshCalls, 1);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('兼容组件 SettingsGroup 与 ThemeModeButton', () {
@@ -430,16 +482,19 @@ void _setViewport(WidgetTester tester, Size size) {
 }
 
 AppDependencies _createDependencies({
+  MockMediaRepository? mediaRepository,
   ThemePreferenceStore? themeStore,
   VmessProxyController? proxy,
   SourceRepository? sources,
+  SettingsController? settingsController,
 }) {
   final dependencies = AppDependencies(
-    mediaRepository: MockMediaRepository(),
+    mediaRepository: mediaRepository ?? MockMediaRepository(),
     connectionService: MockConnectionService(),
     themeStore: themeStore,
     proxyController: proxy,
     sourceRepository: sources,
+    settingsController: settingsController,
   );
   dependencies.session.connect(
     const ServerProfile(
@@ -469,18 +524,86 @@ VmessProxyController _createProxyController() {
   );
 }
 
-Source _sampleSource() => Source(
-  id: 'source-1',
-  name: '家庭影片',
+Source _sampleSource({
+  String id = 'source-1',
+  String name = '家庭影片',
+  String status = 'online',
+}) => Source(
+  id: id,
+  name: name,
   type: 'local',
   libraryKind: 'personal',
   enabled: true,
-  status: 'online',
+  status: status,
   lastScanId: null,
   lastSeenAt: null,
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
 );
+
+class _CountingRefreshMediaRepository extends MockMediaRepository {
+  int refreshCalls = 0;
+
+  @override
+  Future<List<MediaItem>> refresh() async {
+    refreshCalls++;
+    return const [];
+  }
+
+  @override
+  Future<List<MediaItem>> loadContinueWatching() async => const [];
+
+  @override
+  Future<List<Tag>> loadTags() async => const [];
+
+  @override
+  Future<int> countMedia({MediaType? type}) async => 0;
+}
+
+class _PartialScanRepository implements ScanRepository {
+  ScanJob _job(String id, String sourceId, String status, {String? error}) =>
+      ScanJob(
+        id: id,
+        sourceId: sourceId,
+        status: status,
+        phase: status == 'completed' ? 'completed' : 'finished',
+        discoveredCount: status == 'completed' ? 2 : 0,
+        processedCount: status == 'completed' ? 2 : 0,
+        failedCount: status == 'failed' ? 1 : 0,
+        startedAt: DateTime(2026),
+        finishedAt: status == 'pending' ? null : DateTime(2026),
+        errorCode: status == 'failed' ? 'SOURCE_OFFLINE' : null,
+        errorMessage: error,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        processing: const ProcessingSummary(
+          status: 'completed',
+          total: 2,
+          discovered: 0,
+          probing: 0,
+          thumbnailing: 0,
+          ready: 2,
+          failed: 0,
+        ),
+      );
+
+  @override
+  Future<ScanJob> get(String id) async => id == 'job-ok'
+      ? _job('job-ok', 'source-ok', 'completed')
+      : _job('job-offline', 'source-offline', 'failed', error: '媒体源当前不可访问');
+
+  @override
+  Future<ScanJob?> latest() async => null;
+
+  @override
+  Future<List<ScanJob>> latestAll() async => const [];
+
+  @override
+  Future<List<ScanJob>> startAll() async => [
+    _job('job-ok', 'source-ok', 'pending'),
+    _job('job-offline', 'source-offline', 'pending'),
+  ];
+}
 
 class _MemoryThemeStore implements ThemePreferenceStore {
   final writes = <ThemeMode>[];

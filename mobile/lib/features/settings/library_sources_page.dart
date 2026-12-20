@@ -228,13 +228,36 @@ class _LibrarySourcesPageState extends State<LibrarySourcesPage> {
     );
   }
 
+  /// 返回需要提示给用户的异常媒体源状态文案；正常启用且在线时返回 null。
+  String? _sourceStatusText(Source source) {
+    if (!source.enabled) return '已禁用';
+    return switch (source.status) {
+      'offline' => '离线不可访问',
+      'degraded' => '部分文件异常',
+      _ => null,
+    };
+  }
+
   Widget _buildSourceTile(Source source) {
+    final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
     final kindLabel = LibraryKindPresentation.label(source.libraryKind);
+    final statusText = _sourceStatusText(source);
+    // 禁用优先级高于在线状态，避免已禁用目录误报为离线或部分异常。
+    final iconColor = !source.enabled
+        ? surfaces.faint
+        : switch (source.status) {
+            'offline' => theme.colorScheme.error,
+            'degraded' => context.luma.warning,
+            _ => null,
+          };
     return LumaTile(
       icon: LibraryKindPresentation.icon(source.libraryKind),
+      iconColor: iconColor,
       title: source.name,
-      subtitle: '用途：$kindLabel',
+      subtitle: statusText == null
+          ? '用途：$kindLabel'
+          : '用途：$kindLabel · $statusText',
       trailing: _saving.contains(source.id)
           ? SizedBox.square(
               dimension: 20,
