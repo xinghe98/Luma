@@ -96,6 +96,29 @@ APK 沿用 `android/key.properties` 的 release 签名配置；没有签名配�
 
 全平台按 TV、Android、Windows 顺序构建，任一平台失败即停止。APK 归集前会检查准确 ABI 集合和各架构的 Flutter/AOT、libmpv、libXray 库；Windows 安装包组装前会检查关键 DLL、资源和许可。输出目录保留其他平台与历史版本的产物，成功生成后才替换本次同名发行文件。
 
+### 内网 OTA 发布与自更新
+
+客户端支持与 QingScan 共用局域网 `nginx:alpine` 容器（默认端口 `8090`），将轻影站点挂载于 `/luma/` 子路径（不影响根路径 `/` 的 QingScan 更新站）：
+
+1. 复制 `deploy.properties.example` 为 `deploy.properties`（已 `.gitignore`），或运行交互向导初始化并校验 SSH 连通性：
+   ```powershell
+   ./script/package.ps1 -InitDeploy
+   ```
+2. 打包并原子推送至内网主机（自动递增构建号、注入 `LUMA_LAN_UPDATE_URL`、生成三端 `version.json`、Obtainium 订阅页与聚合回滚首页）：
+   ```powershell
+   # 全平台构建并推送（TV + Android 手机 + Windows x64）
+   ./script/package.ps1 -Push -Note "本次更新说明"
+
+   # 单平台构建并推送（其余两条轨道的远端版本信息会自动保留）
+   ./script/package.ps1 -p android -Push -Note "手机端修复"
+   ./script/package.ps1 -p tv -Push -Note "TV 端修复"
+   ./script/package.ps1 -p win -Push -Note "桌面端修复"
+   ```
+3. 应用内更新行为：
+   - 仅当构建期注入 `LUMA_LAN_UPDATE_URL`（存在 `deploy.properties` 或传入 `-LanUpdateUrl` / 环境变量）时启用；CI 或未配置环境默认禁用，不产生额外网络请求。
+   - Android 手机、Android TV 与 Windows x64 各自拉取 `/luma/<android|tv|win>/version.json`，严格校验 `appId`、轨道、同源地址与 SHA-256；Android 通过 `FileProvider` 拉起系统安装器（首次自动引导开启「安装未知应用」并在返回前台后续装），Windows 通过 `ShellExecuteW` 触发 UAC 拉起 NSIS 安装包并平滑退出旧进程。
+   - 浏览器访问 `http://<主机IP>:8090/luma/` 可直接下载或回滚三端历史版本；Android 手机与 TV 也可在 Obtainium 订阅 `/luma/android/obtainium.html` 与 `/luma/tv/obtainium.html`。
+
 ## Android TV
 
 电视端定位为「专注观看」：首页、图片库、影视库、搜索、详情、播放和图片预览全部可用；扫描、媒体源、成员与访问管理保留在手机/Windows 端操作。TV 的设置页隐藏这些管理入口（只读状态仍可见），深链 `/settings/sources`、`/settings/access`、`/settings/access/new`、`/settings/access/:userId` 一律回到设置页，连接成功后也不再自动恢复扫描轮询。笔记编辑入口在 TV 隐藏，收藏通过详情页的可见按钮操作。TV 默认使用深色主题，仍可在设置页切换。

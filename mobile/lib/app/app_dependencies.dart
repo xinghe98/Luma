@@ -37,11 +37,15 @@ import '../data/storage/connection_form_store.dart';
 import '../data/storage/secure_connection_form_store.dart';
 import '../data/storage/secure_theme_preference_store.dart';
 import '../data/storage/upload_target_store.dart';
+import '../data/update/app_update_models.dart';
+import '../data/update/lan_update_config.dart';
+import '../data/update/lan_update_installer.dart';
 import '../features/search/search_request.dart';
 import '../features/connection/connection_controller.dart';
 import '../features/catalog/catalog_store.dart';
 import '../features/player/player_session_controller.dart';
 import '../features/shell/media_branch_prewarmer.dart';
+import '../features/update/update_controller.dart';
 import '../features/uploads/image_upload_controller.dart';
 import '../features/uploads/local_image_picker.dart';
 import 'app_device_profile.dart';
@@ -72,6 +76,7 @@ class AppDependencies {
     ProxyHttpOverrides? proxyOverrides,
     this.mediaRelay,
     MediaRequestRouter? mediaRequestRouter,
+    UpdateController? updateController,
   }) : media = MediaController(mediaRepository),
        session = SessionController(),
        settings =
@@ -89,6 +94,12 @@ class AppDependencies {
        access = accessRepository ?? const UnavailableAccessRepository(),
        sources = sourceRepository,
        proxy = proxyController,
+       update =
+           updateController ??
+           UpdateController(
+             updater: const NoOpAppUpdatePort(),
+             installer: const NoOpAppUpdateInstaller(),
+           ),
        _imageUploadRepository = imageUploadRepository,
        _uploadTargetStore = uploadTargetStore,
        _localImagePicker = localImagePicker,
@@ -183,6 +194,15 @@ class AppDependencies {
       sourceRepository: sources,
       activeProxyProfileId: () => proxyController?.activeProfileId,
     );
+    const updateInstaller = PlatformAppUpdateInstaller();
+    final updateController = UpdateController(
+      updater: createLanUpdater(
+        deviceProfile: deviceProfile,
+        installer: updateInstaller,
+        httpClientFactory: () => proxyOverrides.newClient(),
+      ),
+      installer: updateInstaller,
+    );
     return AppDependencies(
       mediaRepository: ApiMediaRepository(client, sources),
       connectionService: connectionService,
@@ -209,6 +229,7 @@ class AppDependencies {
       proxyRoute: proxyRoute,
       proxyOverrides: proxyOverrides,
       mediaRelay: mediaRelay,
+      updateController: updateController,
     );
   }
 
@@ -247,6 +268,9 @@ class AppDependencies {
   final LoopbackMediaRelay? mediaRelay;
   final MediaRequestRouter _mediaRequestRouter;
   late final ConnectionController connection;
+
+  /// 内网 OTA 更新控制器；未配置更新源时为禁用态空操作。
+  final UpdateController update;
 
   /// 恢复旧会话期间禁止新的连接尝试，避免两个请求改写同一 ApiSession。
   final ValueNotifier<bool> restoring = ValueNotifier(false);
@@ -480,6 +504,7 @@ class AppDependencies {
     media.dispose();
     session.dispose();
     settings.dispose();
+    update.dispose();
     catalog.dispose();
     restoring.dispose();
     searchRequest.dispose();

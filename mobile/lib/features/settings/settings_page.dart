@@ -12,8 +12,10 @@ import '../../core/extensions.dart';
 import '../../core/theme.dart';
 import '../../data/proxy/vmess_proxy_controller.dart';
 import '../../data/repositories/source_repository.dart';
+import '../../data/update/lan_update_config.dart';
 import '../../shared/states/skeleton.dart';
 import '../../shared/ui/luma_ui.dart';
+import '../update/widgets/update_dialog.dart';
 import 'dialogs/about_luma_dialog.dart';
 import 'dialogs/confirmation_dialog.dart';
 import 'dialogs/server_alias_dialog.dart';
@@ -59,6 +61,7 @@ class _SettingsPageState extends State<SettingsPage> {
         settings,
         dependencies.media,
         dependencies.session,
+        dependencies.update,
         if (dependencies.proxy != null) dependencies.proxy!,
       ]),
       builder: (context, _) {
@@ -87,6 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
               scrollController: _scroll,
               onEditAlias: () => _editAlias(context),
               onClearCache: () => _clearCache(context),
+              onCheckUpdate: () => _checkForUpdate(context),
               onAbout: () => showAboutLumaDialog(context),
               onDisconnect: () => _disconnect(context),
             ),
@@ -284,6 +288,32 @@ class _SettingsPageState extends State<SettingsPage> {
                               : () => _clearCache(context),
                         ),
                       ),
+                      if (dependencies.update.isEnabled)
+                        LumaTile(
+                          icon: Icons.system_update_rounded,
+                          iconAccent:
+                              dependencies.update.state.available != null,
+                          title: '检查更新',
+                          subtitle: dependencies.update.state.isChecking
+                              ? '正在检查内网新版本…'
+                              : dependencies.update.state.available != null
+                              ? '发现新版本 v${dependencies.update.state.available!.versionName}'
+                              : '当前版本 ${AppUpdateRuntimeInfo.versionName} '
+                                    '(#${AppUpdateRuntimeInfo.buildNumber})',
+                          showChevron: !dependencies.update.state.isChecking,
+                          trailing: dependencies.update.state.isChecking
+                              ? SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: surfaces.accent,
+                                  ),
+                                )
+                              : null,
+                          onTap: dependencies.update.state.isChecking
+                              ? null
+                              : () => _checkForUpdate(context),
+                        ),
                       LumaTile(
                         icon: Icons.info_outline_rounded,
                         title: '关于${AppMetadata.displayName}',
@@ -419,6 +449,21 @@ class _SettingsPageState extends State<SettingsPage> {
         ..showSnackBar(const SnackBar(content: Text('本机凭据已清除')));
     } on Object {
       _showCredentialCleanupFailure(messenger, disconnect);
+    }
+  }
+
+  Future<void> _checkForUpdate(BuildContext context) async {
+    final update = AppScope.of(context).update;
+    if (!update.isEnabled) return;
+    await update.checkManually();
+    if (!context.mounted) return;
+    final notice = update.consumeNotice();
+    if (notice != null) {
+      context.showLumaSnack(notice);
+      return;
+    }
+    if (update.state.dialogVisible) {
+      unawaited(presentLumaUpdateSheetIfNeeded(context, update));
     }
   }
 

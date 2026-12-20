@@ -29,3 +29,6 @@ backend/configs/.luma-config-*.yaml
 **/key.properties
 **/*.keystore
 **/*.jks
+
+# Local LAN OTA deploy configuration
+mobile/deploy.properties

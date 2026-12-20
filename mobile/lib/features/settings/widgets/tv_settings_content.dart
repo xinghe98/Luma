@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../app/app_metadata.g.dart';
 import '../../../app/app_scope.dart';
 import '../../../core/theme.dart';
+import '../../../data/update/lan_update_config.dart';
 import '../../../shared/interaction/luma_focusable_surface.dart';
 import '../../../shared/interaction/tv_focus_collection.dart';
 import '../../../shared/interaction/tv_key_bindings.dart';
@@ -17,6 +18,7 @@ class TvSettingsContent extends StatefulWidget {
     required this.scrollController,
     required this.onEditAlias,
     required this.onClearCache,
+    this.onCheckUpdate,
     required this.onAbout,
     required this.onDisconnect,
   });
@@ -24,6 +26,7 @@ class TvSettingsContent extends StatefulWidget {
   final ScrollController scrollController;
   final VoidCallback onEditAlias;
   final VoidCallback onClearCache;
+  final VoidCallback? onCheckUpdate;
   final VoidCallback onAbout;
   final VoidCallback onDisconnect;
 
@@ -32,11 +35,27 @@ class TvSettingsContent extends StatefulWidget {
 }
 
 class _TvSettingsContentState extends State<TvSettingsContent> {
-  static const _ids = ['theme', 'alias', 'cache', 'about', 'disconnect'];
-  final _rowKeys = List.generate(_ids.length, (_) => GlobalKey());
+  final Map<String, GlobalKey> _rowKeysById = {
+    'theme': GlobalKey(),
+    'alias': GlobalKey(),
+    'cache': GlobalKey(),
+    'update': GlobalKey(),
+    'about': GlobalKey(),
+    'disconnect': GlobalKey(),
+  };
 
-  Future<void> _reveal(int index) async {
-    final target = _rowKeys[index].currentContext;
+  List<String> _activeIds(bool updateEnabled) => <String>[
+    'theme',
+    'alias',
+    'cache',
+    if (updateEnabled) 'update',
+    'about',
+    'disconnect',
+  ];
+
+  Future<void> _reveal(List<String> ids, int index) async {
+    if (index < 0 || index >= ids.length) return;
+    final target = _rowKeysById[ids[index]]?.currentContext;
     if (target == null) return;
     await Scrollable.ensureVisible(
       target,
@@ -103,11 +122,14 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
         ],
       ],
     );
+    final update = dependencies.update;
+    final updateEnabled = update.isEnabled && widget.onCheckUpdate != null;
+    final ids = _activeIds(updateEnabled);
     final actions = TvFocusCollection(
-      itemIds: _ids,
+      itemIds: ids,
       axis: Axis.vertical,
       columns: 1,
-      revealIndex: _reveal,
+      revealIndex: (index) => _reveal(ids, index),
       child: Column(
         key: const ValueKey('tv-settings-actions'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -115,7 +137,8 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
           _group(context, '观看与连接'),
           _row(
             context,
-            index: 0,
+            ids: ids,
+            id: 'theme',
             title: '显示主题',
             subtitle: switch (settings.themeMode) {
               ThemeMode.system => '跟随系统',
@@ -132,7 +155,8 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
           ),
           _row(
             context,
-            index: 1,
+            ids: ids,
+            id: 'alias',
             title: '服务器别名',
             subtitle: '仅在此设备显示',
             icon: Icons.edit_outlined,
@@ -142,15 +166,32 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
           _group(context, '存储与应用'),
           _row(
             context,
-            index: 2,
+            ids: ids,
+            id: 'cache',
             title: '缓存管理',
             subtitle: '${settings.cacheSizeMb.toStringAsFixed(0)} MB 缩略图缓存',
             icon: Icons.cached_rounded,
             onActivate: widget.onClearCache,
           ),
+          if (updateEnabled)
+            _row(
+              context,
+              ids: ids,
+              id: 'update',
+              title: '检查更新',
+              subtitle: update.state.isChecking
+                  ? '正在检查内网新版本…'
+                  : update.state.available != null
+                  ? '发现新版本 v${update.state.available!.versionName}'
+                  : '当前版本 ${AppUpdateRuntimeInfo.versionName} '
+                        '(#${AppUpdateRuntimeInfo.buildNumber})',
+              icon: Icons.system_update_rounded,
+              onActivate: widget.onCheckUpdate!,
+            ),
           _row(
             context,
-            index: 3,
+            ids: ids,
+            id: 'about',
             title: '关于${AppMetadata.displayName}',
             subtitle: '客户端版本 ${AppMetadata.version}',
             icon: Icons.info_outline_rounded,
@@ -160,7 +201,8 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
           _group(context, '当前会话'),
           _row(
             context,
-            index: 4,
+            ids: ids,
+            id: 'disconnect',
             title: '断开服务器',
             subtitle: '返回连接页',
             icon: Icons.link_off_rounded,
@@ -222,28 +264,30 @@ class _TvSettingsContentState extends State<TvSettingsContent> {
 
   Widget _row(
     BuildContext context, {
-    required int index,
+    required List<String> ids,
+    required String id,
     required String title,
     required String subtitle,
     required IconData icon,
     required VoidCallback onActivate,
     bool destructive = false,
   }) {
+    final index = ids.indexOf(id);
     final theme = Theme.of(context);
     final color = destructive
         ? theme.colorScheme.error
         : theme.colorScheme.onSurface;
     return Padding(
-      key: _rowKeys[index],
+      key: _rowKeysById[id],
       padding: const EdgeInsets.only(bottom: LumaSpacing.xs),
       child: LumaFocusableSurface(
-        key: ValueKey('tv-settings-${_ids[index]}'),
-        focusId: _ids[index],
+        key: ValueKey('tv-settings-$id'),
+        focusId: id,
         autofocus: index == 0,
         onFocusChange: (focused) {
           if (!focused) return;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) unawaited(_reveal(index));
+            if (mounted) unawaited(_reveal(ids, index));
           });
         },
         label: '$title，$subtitle',

@@ -9,32 +9,47 @@ import 'package:flutter/services.dart';
 
 import '../../../app/app_metadata.g.dart';
 import '../../../app/app_scope.dart';
+import '../../../core/extensions.dart';
 import '../../../core/theme.dart';
 import '../../../data/proxy/xray_bridge.dart';
+import '../../../data/update/lan_update_config.dart';
 import '../../../shared/branding/brand_mark.dart';
 import '../../../shared/interaction/tv_key_bindings.dart';
 import '../../../shared/ui/luma_ui.dart';
 import '../../details/widgets/tv_scrollable_detail_region.dart';
+import '../../update/update_controller.dart';
+import '../../update/widgets/update_dialog.dart';
 
 /// 显示应用说明弹层；关闭弹层不会修改任何设置。
 void showAboutLumaDialog(BuildContext context) {
-  final isTelevision =
-      AppScope.maybeOf(context)?.deviceProfile.isTelevision ?? false;
+  final scope = AppScope.maybeOf(context);
+  final isTelevision = scope?.deviceProfile.isTelevision ?? false;
+  final update = scope?.update;
   unawaited(
     showLumaSheet<void>(
       context,
       desktopMaxWidth: 520,
       television: isTelevision,
       showCloseButton: false,
-      builder: (_) => _AboutLumaDialog(isTelevision: isTelevision),
+      builder: (_) => _AboutLumaDialog(
+        isTelevision: isTelevision,
+        update: update,
+        hostContext: context,
+      ),
     ),
   );
 }
 
 class _AboutLumaDialog extends StatefulWidget {
-  const _AboutLumaDialog({required this.isTelevision});
+  const _AboutLumaDialog({
+    required this.isTelevision,
+    required this.update,
+    required this.hostContext,
+  });
 
   final bool isTelevision;
+  final UpdateController? update;
+  final BuildContext hostContext;
 
   @override
   State<_AboutLumaDialog> createState() => _AboutLumaDialogState();
@@ -71,7 +86,7 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
   Widget _actionButton({
     required String label,
     required LumaButtonVariant variant,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
     FocusNode? focusNode,
     bool autofocus = false,
   }) {
@@ -93,11 +108,31 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
     );
   }
 
+  /// 从关于弹层手动检查内网更新；若发现新版本先关当前弹层再弹出更新弹层，避免两层叠加。
+  Future<void> _checkForUpdate() async {
+    final update = widget.update;
+    if (update == null || !update.isEnabled) return;
+    await update.checkManually();
+    if (!mounted) return;
+    final notice = update.consumeNotice();
+    if (notice != null && widget.hostContext.mounted) {
+      widget.hostContext.showLumaSnack(notice);
+      return;
+    }
+    if (update.state.dialogVisible) {
+      Navigator.of(context).pop();
+      if (widget.hostContext.mounted) {
+        unawaited(presentLumaUpdateSheetIfNeeded(widget.hostContext, update));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
     final proxySupported = XrayBridge.isCurrentPlatformSupported;
+    final update = widget.update;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +148,8 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
         ),
         const SizedBox(height: LumaSpacing.sm),
         Text(
-          '版本 ${AppMetadata.version} · ${AppMetadata.companyName}',
+          '版本 ${AppUpdateRuntimeInfo.versionName} '
+          '(#${AppUpdateRuntimeInfo.buildNumber}) · ${AppMetadata.companyName}',
           style: theme.textTheme.bodySmall?.copyWith(color: surfaces.muted),
         ),
         if (AppMetadata.authorName.isNotEmpty) ...[
@@ -157,6 +193,20 @@ class _AboutLumaDialogState extends State<_AboutLumaDialog> {
           spacing: LumaSpacing.xs,
           runSpacing: LumaSpacing.xs,
           children: [
+            if (update != null && update.isEnabled)
+              ListenableBuilder(
+                listenable: update,
+                builder: (context, _) {
+                  final checking = update.state.isChecking;
+                  return _actionButton(
+                    label: checking ? '检查中…' : '检查更新',
+                    variant: LumaButtonVariant.ghost,
+                    onPressed: checking
+                        ? null
+                        : () => unawaited(_checkForUpdate()),
+                  );
+                },
+              ),
             _actionButton(
               label: '开源许可',
               variant: LumaButtonVariant.ghost,

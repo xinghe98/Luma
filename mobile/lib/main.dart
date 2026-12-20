@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'core/theme.dart';
 import 'core/theme/tv_theme.dart';
 import 'features/player/widgets/mini_player_overlay.dart';
 import 'features/shell/app_destination.dart';
+import 'features/update/widgets/update_dialog.dart';
 import 'shared/branding/brand_mark.dart';
 
 Future<void> main() async {
@@ -76,6 +78,9 @@ class _LumaAppState extends State<LumaApp> {
   late final ThemeData _lightTheme;
   late final ThemeData _darkTheme;
   late final AppLifecycleListener _lifecycleListener;
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+  bool _splashVisible = true;
 
   @override
   void initState() {
@@ -93,13 +98,60 @@ class _LumaAppState extends State<LumaApp> {
       onStateChange: _handleLifecycleState,
       onExitRequested: _handleExitRequested,
     );
+    widget.dependencies.update.addListener(_handleUpdateStateChanged);
     if (widget.ownsDependencies) {
+      widget.dependencies.update.onRequestAppExit = _exitForInstallerUpdate;
       unawaited(widget.dependencies.restoreSession());
       unawaited(widget.dependencies.settings.restoreThemeMode());
     }
   }
 
+  void _handleSplashFinished() {
+    if (!mounted) return;
+    _splashVisible = false;
+    if (widget.ownsDependencies) {
+      widget.dependencies.update.checkSilentlyOnStart();
+    }
+    _presentUpdateSheetIfReady();
+  }
+
+  void _handleUpdateStateChanged() {
+    if (!mounted) return;
+    final notice = widget.dependencies.update.consumeNotice();
+    if (notice != null) {
+      _messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(notice)));
+    }
+    _presentUpdateSheetIfReady();
+  }
+
+  void _presentUpdateSheetIfReady() {
+    if (_splashVisible || !widget.dependencies.update.state.dialogVisible) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _splashVisible) return;
+      final navContext = _router.routerDelegate.navigatorKey.currentContext;
+      if (navContext == null) return;
+      unawaited(
+        presentLumaUpdateSheetIfNeeded(navContext, widget.dependencies.update),
+      );
+    });
+  }
+
+  Future<void> _exitForInstallerUpdate() async {
+    await _handleExitRequested();
+    if (AppWindowController.isWindows) {
+      exit(0);
+    }
+  }
+
   void _handleLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.dependencies.update.onAppResumed());
+      return;
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -135,6 +187,10 @@ class _LumaAppState extends State<LumaApp> {
 
   @override
   void dispose() {
+    widget.dependencies.update.removeListener(_handleUpdateStateChanged);
+    if (widget.ownsDependencies) {
+      widget.dependencies.update.onRequestAppExit = null;
+    }
     _lifecycleListener.dispose();
     _router.dispose();
     if (widget.ownsDependencies) widget.dependencies.dispose();
@@ -155,6 +211,7 @@ class _LumaAppState extends State<LumaApp> {
         ]),
         builder: (context, _) => MaterialApp.router(
           debugShowCheckedModeBanner: false,
+          scaffoldMessengerKey: _messengerKey,
           title: AppMetadata.productName,
           locale: const Locale('zh', 'CN'),
           localizationsDelegates: const [
@@ -186,7 +243,10 @@ class _LumaAppState extends State<LumaApp> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                _LaunchBrandOverlay(child: routedChild),
+                _LaunchBrandOverlay(
+                  onDismissed: _handleSplashFinished,
+                  child: routedChild,
+                ),
                 // TV 没有小窗播放：退出播放器即结束播放会话。
                 if (!isTelevision)
                   MiniPlayerOverlay(
@@ -206,9 +266,10 @@ class _LumaAppState extends State<LumaApp> {
 }
 
 class _LaunchBrandOverlay extends StatefulWidget {
-  const _LaunchBrandOverlay({required this.child});
+  const _LaunchBrandOverlay({required this.child, this.onDismissed});
 
   final Widget child;
+  final VoidCallback? onDismissed;
 
   @override
   State<_LaunchBrandOverlay> createState() => _LaunchBrandOverlayState();
@@ -275,6 +336,7 @@ class _LaunchBrandOverlayState extends State<_LaunchBrandOverlay>
         _exit.forward().then((_) {
           if (!mounted) return;
           setState(() => _isVisible = false);
+          widget.onDismissed?.call();
           _grantContentInitialFocus();
         }),
       );

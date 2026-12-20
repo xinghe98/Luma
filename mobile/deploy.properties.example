@@ -1,0 +1,26 @@
+# 轻影 Luma 内网 OTA 自动发布配置模板
+# 复制本文件为 mobile/deploy.properties（已被 .gitignore 忽略，切勿提交个人内网地址或密钥路径）
+# 也可在 mobile 目录直接运行 `.\script\package.ps1 -InitDeploy` 交互式生成并测试 SSH 连通性。
+# 环境变量同样生效：LUMA_DEPLOY_HOST / LUMA_DEPLOY_USER / LUMA_DEPLOY_PORT /
+#                   LUMA_DEPLOY_DIR / LUMA_DEPLOY_URL / LUMA_DEPLOY_KEY / LUMA_DEPLOY_KEEP
+
+# Linux / NAS 内网主机地址（IP 或局域网域名）
+sshHost=192.168.31.9
+
+# SSH 登录用户名（建议提前配置 SSH 公钥免密登录）
+sshUser=lcg
+
+# SSH 端口（默认 22）
+sshPort=22
+
+# 可选：自定义 SSH 私钥路径（留空则使用默认 ~/.ssh/id_ed25519 或 id_rsa）
+sshKeyPath=
+
+# 远端静态站点 Luma 子目录（与 qingscan-ota 共用容器，映射到容器 /usr/share/nginx/html/luma）
+remoteDir=/home/lcg/qingscan-ota/www/luma
+
+# 客户端与浏览器访问的完整基址（不含末尾斜杠，共用 qingscan-ota 的 8090 端口）
+publicUrl=http://192.168.31.9:8090/luma
+
+# 每条轨道 releases/ 目录最多保留的历史版本数量（超出自动清理旧包，默认 10）
+keepHistory=10

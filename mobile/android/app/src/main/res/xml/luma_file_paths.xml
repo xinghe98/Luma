@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 仅向 FileProvider 暴露应用私有缓存下的内网 OTA 安装包目录 -->
+<paths>
+    <cache-path
+        name="lan_updates"
+        path="lan_updates/" />
+</paths>
