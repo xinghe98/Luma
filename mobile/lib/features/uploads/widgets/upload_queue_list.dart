@@ -271,6 +271,7 @@ class _RemoveCornerButton extends StatelessWidget {
         tooltip: '移除',
         size: 28,
         iconSize: 16,
+        shape: BoxShape.circle,
         variant: LumaIconButtonVariant.surface,
         backgroundColor: LumaColors.badgeScrim,
         iconColor: LumaColors.brandPaper,

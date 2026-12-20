@@ -1,5 +1,5 @@
 // 详情页主次动作条：以 LumaButton 与 LumaIconButton 呈现播放/查看大图、从头播放、收藏与删除。
-// 普通端主按钮使用 L 档胶囊并按播放态点亮暖琥珀播放三角；TV 端保持 >= 56dp 可聚焦按钮与首焦点衔接。
+// 普通端主按钮与收藏钮同为 44dp L 档圆角控件，播放态点亮暖琥珀三角；TV 端保持 >= 56dp 可聚焦按钮与首焦点衔接。
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -113,6 +113,7 @@ class DetailActions extends StatelessWidget {
           : Icons.favorite_border_rounded,
       tooltip: item.isFavorite ? '取消收藏' : '收藏',
       variant: LumaIconButtonVariant.surface,
+      size: LumaLayout.buttonHeightLarge,
       selected: item.isFavorite,
       onPressed: () => _toggleFavorite(context, item),
     );
@@ -124,6 +125,7 @@ class DetailActions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AdaptiveActionWidth(
+          maxWidth: 264,
           alignment: Alignment.centerLeft,
           child: Row(
             children: [

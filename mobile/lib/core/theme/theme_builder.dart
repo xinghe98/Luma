@@ -96,7 +96,9 @@ final class LumaThemeBuilder {
     final surfaces = isDark ? LumaSurfaces.dark : LumaSurfaces.light;
     final elevation = isDark ? LumaElevation.dark : LumaElevation.light;
     final radiusMd = BorderRadius.circular(LumaRadii.large);
-    final buttonShape = const StadiumBorder();
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(LumaRadii.control),
+    );
 
     final base = ThemeData(
       useMaterial3: true,

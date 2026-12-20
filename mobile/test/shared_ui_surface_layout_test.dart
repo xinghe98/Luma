@@ -490,7 +490,7 @@ void main() {
         ),
       );
 
-      final circleBox = tester
+      final rectBox = tester
           .widgetList<DecoratedBox>(
             find.descendant(
               of: find.byKey(backKey),
@@ -500,10 +500,17 @@ void main() {
           .firstWhere(
             (box) =>
                 box.decoration is BoxDecoration &&
-                (box.decoration as BoxDecoration).shape == BoxShape.circle,
+                (box.decoration as BoxDecoration).borderRadius ==
+                    BorderRadius.circular(LumaRadii.control) &&
+                (box.decoration as BoxDecoration).color != null,
           );
-      final decoration = circleBox.decoration as BoxDecoration;
+      final decoration = rectBox.decoration as BoxDecoration;
+      expect(decoration.shape, BoxShape.rectangle);
       expect(decoration.color, LumaSurfaces.dark.raised);
+      expect(
+        (decoration.border! as Border).top.color,
+        LumaSurfaces.dark.controlBorder,
+      );
       expect(decoration.boxShadow, isEmpty);
 
       final icon = tester.widget<Icon>(

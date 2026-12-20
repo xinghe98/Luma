@@ -142,6 +142,12 @@ void main() {
   testWidgets(
     'saved proxy sheet isolates destructive delete below safe actions',
     (tester) async {
+      // 窄屏底部抽屉：主 CTA 置顶全宽；次级安全操作并排在中层；删除单独隔离在底部。
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       final controller = _controller(_WidgetNative());
       await controller.load();
       await controller.importFromClipboard('vmess://fixture');
@@ -160,7 +166,6 @@ void main() {
       final delete = tester.getCenter(deleteFinder);
       final startSize = tester.getSize(startFinder);
 
-      // 主 CTA 置顶全宽；次级安全操作（更换节点 / 取消）并排在中层；删除单独隔离在底部。
       expect(start.dy, lessThan(replace.dy));
       expect((replace.dy - cancel.dy).abs(), lessThan(12));
       expect(delete.dy, greaterThan(replace.dy));
@@ -168,10 +173,52 @@ void main() {
         tester.widget<LumaButton>(deleteFinder).variant,
         LumaButtonVariant.destructive,
       );
-      expect(startSize.height, greaterThanOrEqualTo(LumaLayout.buttonHeightLarge));
+      expect(startSize.height, greaterThanOrEqualTo(LumaLayout.minTapTarget));
       expect(startSize.width, greaterThan(200));
       expect(find.byType(TextField), findsNothing);
       expect(find.textContaining('可直接启动'), findsOneWidget);
+      await controller.disposeProxy();
+    },
+  );
+
+  testWidgets(
+    'saved proxy wide dialog lays out compact medium buttons with delete on left',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = _controller(_WidgetNative());
+      await controller.load();
+      await controller.importFromClipboard('vmess://fixture');
+      await _pumpAction(tester, controller);
+
+      await tester.tap(find.text('代理'));
+      await tester.pumpAndSettle();
+
+      final startFinder = find.widgetWithText(LumaButton, '启动代理');
+      final replaceFinder = find.widgetWithText(LumaButton, '更换节点');
+      final cancelFinder = find.widgetWithText(LumaButton, '取消');
+      final deleteFinder = find.widgetWithText(LumaButton, '删除');
+
+      for (final finder in [startFinder, replaceFinder, cancelFinder, deleteFinder]) {
+        final button = tester.widget<LumaButton>(finder);
+        expect(button.expand, isFalse);
+        expect(button.size, LumaButtonSize.medium);
+      }
+      final deleteCenter = tester.getCenter(deleteFinder);
+      final cancelCenter = tester.getCenter(cancelFinder);
+      final replaceCenter = tester.getCenter(replaceFinder);
+      final startCenter = tester.getCenter(startFinder);
+      expect(deleteCenter.dx, lessThan(cancelCenter.dx));
+      expect(cancelCenter.dx, lessThan(replaceCenter.dx));
+      expect(replaceCenter.dx, lessThan(startCenter.dx));
+      expect(
+        tester.widget<LumaButton>(deleteFinder).variant,
+        LumaButtonVariant.destructive,
+      );
+      expect(tester.takeException(), isNull);
       await controller.disposeProxy();
     },
   );

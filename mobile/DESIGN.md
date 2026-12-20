@@ -44,6 +44,9 @@ rounded:
   container-sm: "16px"
   container-md: "20px"
   container-lg: "28px"
+  control-sm: "8px"
+  control-md: "10px"
+  control-lg: "12px"
   control-pill: "9999px"
 spacing:
   xxs: "4px"
@@ -54,6 +57,7 @@ spacing:
   xl: "32px"
   xxl: "48px"
 elevation:
+  light-control: "0 1px 2px rgba(24,24,27,0.05)"
   light-card: "0 1px 2px rgba(24,24,27,0.04), 0 6px 18px rgba(24,24,27,0.05)"
   light-float: "0 2px 4px rgba(24,24,27,0.04), 0 10px 22px rgba(24,24,27,0.08)"
   dark-raised-rim: "1px solid rgba(239,239,237,0.06)"
@@ -63,18 +67,18 @@ components:
     backgroundColor: "{colors.light-cta-bg}"
     textColor: "{colors.light-cta-fg}"
     playIconColor: "{colors.amber}"
-    rounded: "{rounded.control-pill}"
-    height: "52px"
+    rounded: "{rounded.control-lg}"
+    height: "44px"
   button-primary-dark:
     backgroundColor: "{colors.dark-cta-bg}"
     textColor: "{colors.dark-cta-fg}"
-    rounded: "{rounded.control-pill}"
-    height: "52px"
+    rounded: "{rounded.control-lg}"
+    height: "44px"
   control-sizes:
-    large: "52px"
-    medium: "44px"
-    small: "36px"
-    icon-circle: "44px"
+    large: "44px"
+    medium: "36px"
+    small: "30px"
+    icon-button: "36px"
   player-hud:
     backgroundColor: "{colors.dark-surface}"
     textColor: "{colors.light-cta-fg}"
@@ -111,8 +115,8 @@ brand:
 - 清透画廊中性灰（浅色）与中性石墨放映室（深色）四层单调表面阶梯，不靠默认 1px 灰线框区分层级
 - 晨光黄克制点缀与「选中靠高度，进行中靠颜色」的色彩分工（导航与分段选中采用中性浮起/浅灰胶囊）
 - `mobile/lib/shared/ui/` 下的 14 个自研 `Luma*` 轻量基础组件层
-- 浅色两档中性石墨弥散阴影 + 深色零阴影（明度阶梯配 `raised` 6% 微弱高光边）
-- 胶囊 / 正圆可交互控件、16 / 20 / 28 容器大圆角与分品类媒体封面圆角
+- 浅色 `control` 贴地微影与 `card` / `float` 中性石墨弥散阴影 + 深色零阴影（明度阶梯配 `raised` 6% 微弱高光边）
+- 精致圆角矩形控件（`30 / 36 / 44dp` 高、`8 / 10 / 12dp` 圆角、`1px` `controlBorder` 微边与宽屏 `240 / 200dp` 紧凑动作限宽），保留悬浮返回/媒体覆盖正圆钮与导航胶囊，配合 `16 / 20 / 28dp` 容器大圆角与分品类媒体封面圆角
 - 150–250ms 的状态型动效
 
 ## Colors
@@ -160,24 +164,27 @@ MiSans 以官方原始可变字体随应用发布，许可协议保存在 `asset
 
 ## Elevation
 
-采用**两档高度策略**，替代旧版全域零阴影规则，并严禁使用默认 1px 灰线框区分表面层级：
+采用**分级高度策略**，替代旧版全域零阴影规则，并严禁使用默认 1px 灰线框区分表面层级：
 
-- **浅色主题（两档中性石墨弥散阴影，`spread = 0`）**：
-  - `card`：`0 1 2 @ 4%` + `0 6 18 @ 5%`（中性石墨基色 `#18181B`），用于结构性 UI 表面（如分组卡片、操作容器、分段选中滑块、宽屏侧栏浮起胶囊）。
-  - `float`：`0 2 4 @ 4%` + `0 10 22 @ 8%`（中性石墨基色 `#18181B`），用于浮层、弹出菜单、对话框、悬浮操作栏与迷你播放器。
+- **浅色主题（中性石墨弥散阴影，`spread = 0`）**：
+  - `control`：`0 1 2 @ 5%`（中性石墨基色 `#18181B`），配合 `1px` `controlBorder`（浅色 `11%` `onSurface`、深色 `10%` `onSurface`）仅用于次级按钮、表面图标钮、浮起筛选芯片与分段选中滑块等精致交互控件，按压时收起微影。
+  - `card`：`0 1 2 @ 4%` + `0 6 18 @ 5%`（中性石墨基色 `#18181B`），用于结构性 UI 表面（如分组卡片、操作容器、宽屏侧栏浮起胶囊）。
+  - `float`：`0 2 4 @ 4%` + `0 10 22 @ 8%`（中性石墨基色 `#18181B`），用于浮层、弹出菜单、对话框、海报近白悬浮圆钮与迷你播放器。
   - **媒体封面网格例外**：海报、视频卡片、瀑布流照片等媒体封面网格不常驻大阴影，避免密集内容墙产生视觉干扰。
 - **深色主题（零阴影）**：
-  - 不使用投影；严格依赖四层单调亮度阶梯建立景深，并在 `raised` 与桌面浮起面板边缘叠加 `1px` `6%` 中性高光描边增强边界辨识度。
+  - `control`、`card`、`float` 均不使用投影；严格依赖四层单调亮度阶梯建立景深，在 `raised` 与桌面浮起面板边缘叠加 `1px` `6%` 中性高光描边，次级控件以 `1px` `controlBorder`（`10%` `onSurface`）勾勒克制微边。
 - **播放器 HUD**：保持不透明深色表面与清晰文字对比，不使用玻璃模糊（毛玻璃）。
 
 ## Shape & Sizing
 
-- **可交互控件一律为胶囊（pill）或正圆（circle）**：
-  - `L`（`52dp`）：主 CTA 按钮（如播放、连接服务器）。
-  - `M`（`44dp`）：默认按钮、输入控件与标准操作。
-  - `S`（`36dp`）：紧凑胶囊（如筛选胶囊、次级轻量按钮、播放器文字胶囊控制）。
-  - **圆形图标钮**：视觉外观 `44dp`；影视作品详情左上角返回钮按既定基线保留 `48×48dp` 圆形。
-  - **触控热区下限**：所有尺寸（含 `M`、`S` 与 `44dp` 图标钮）的可点击/触控热区均必须补足至至少 `48dp`。
+- **精致圆角矩形交互控件（`8 / 10 / 12dp`）与克制尺寸阶梯**：
+  - `L`（`44dp` 高，`12dp` 圆角 `controlLarge`）：主 CTA 按钮（如播放、连接服务器）及窄屏抽屉主确认动作。
+  - `M`（`36dp` 高，`10dp` 圆角 `control`）：默认按钮、宽屏弹窗操作栏按钮与分段控件外层轨道。
+  - `S`（`30dp` 高，`8dp` 圆角 `controlSmall`）：筛选芯片 `LumaPill`、横幅与内联紧凑次级操作；分段选中滑块内缩后为 `30dp` 高、`7dp` 同心圆角；弹层右上角关闭图标钮为 `32dp`（`8dp` 圆角）。
+  - **常规图标钮**：默认视觉外观 `36×36dp`（`10dp` 圆角矩形）。
+  - **正圆与胶囊（`999dp`）保留场景**：影视作品详情左上角返回钮与海报近白悬浮钮（`floating`）保持 `48×48dp` 正圆；媒体画面覆盖控制与主色强调图标钮（`accent`）保持正圆；底栏/侧栏导航选中胶囊、搜索框、抽屉把手、进度条与计数徽章继续使用全胶囊 `pill` / `badge`（`999dp`）。
+  - **宽屏紧凑动作限宽（`≥ 600dp` 视口）**：主表单与空态操作通过 `AdaptiveActionWidth` 限制在 `actionMaxWidth: 240dp` 内（短操作 `shortActionMaxWidth: 200dp`），宽屏弹窗底部采用 `M 36dp` 紧凑右对齐动作组；窄屏（`< 600dp`）表单与底部抽屉主按钮可占满容器。
+  - **触控热区下限**：所有尺寸（含 `30dp`、`32dp`、`36dp`、`44dp` 控件）的外层可点击/触控热区均必须补足至至少 `48dp`。
 - **容器大圆角**：`16dp`（紧凑嵌套/分组容器）、`20dp`（标准卡片、对话框、桌面浮起内容面板）、`28dp`（大模态弹层与底部抽屉顶部圆角）。
 - **媒体封面圆角（保持原画比例，严禁拉伸）**：
   - 电影/电视剧海报（`2:3`）：`12dp`
@@ -190,18 +197,18 @@ MiSans 以官方原始可变字体随应用发布，许可协议保存在 `asset
 
 ### Buttons
 
-- **Shape & Height:** 胶囊形状，分 `L 52dp` / `M 44dp` / `S 36dp` 三档，圆形图标钮外观 `44dp`，所有热区均补足至 `48dp`。
+- **Shape, Height & Width:** 采用圆角矩形，分 `L 44dp（12dp 圆角）` / `M 36dp（10dp 圆角）` / `S 30dp（8dp 圆角）` 三档；常规 `LumaIconButton` 默认 `36×36dp`（`10dp` 圆角矩形，弹层关闭钮 `32×32dp`、`8dp` 圆角），详情页 `48×48dp` 近白悬浮返回/收藏钮（`floating`）、媒体覆盖控制与 `accent` 强调钮保持正圆。所有控件外层触控热区均补足至 `48dp`；宽屏（`≥ 600dp`）独立主动作收敛至 `240dp`（短操作 `200dp`），宽屏弹窗采用 `M 36dp` 紧凑动作组。
 - **Primary CTA:**
   - 浅色主题：中性石墨 `#18181B` 底配画框白 `#FAFAFA` 字；播放类按钮配晨光 `#F5B700` 播放三角。
   - 深色主题：晨光 `#F5B700` 底配石墨黑 `#18181B` 字。
   - 禁用态：统一使用 `sunken` 底配 `faint` 弱文字。
-- **Secondary / Ghost:** 落于 `surface` / `sunken` 或透明胶囊表面，保持高对比文字与清晰按压/悬停状态，不产生布局抖动。
-- **Hover / Focus:** 使用克制的表面明度微调与 2px 晨光琥珀焦点环，不使用 Material 水波纹。
+- **Secondary / Ghost / Destructive:** 次级按钮与 `surface` 图标钮采用浅色 `raised` / 深色 `surface` 底，叠加 `1px` `controlBorder`（浅色 `11%`、深色 `10%` `onSurface`）微边与浅色 `control`（`0 1 2 @ 5%`）贴地微影（深色零阴影）；幽灵按钮保持透明底与柔和悬停/按压态；破坏性按钮采用低饱和错误色底与同色系 `1px` 细描边，保持高对比文字且不产生布局抖动。
+- **Hover / Focus:** 使用克制的表面明度与微边过渡，配合 2px 晨光琥珀焦点环（深色晨光主钮上切换为深墨焦点环），不使用 Material 水波纹。
 
 ### Filters & Selection（筛选与切换分工）
 
-- **`≤ 4` 互斥选项**：使用凹槽分段控件 `LumaSegmented`。底槽采用 `sunken` 表面，选中滑块抬升至 `raised`（浅色配 `card` 轻阴影、深色配 1px 4%–5% 白边高光），遵循「选中靠高度」。
-- **开放集合 / 多标签筛选**：使用横向胶囊 `LumaPill`（`S 36dp` 视觉高度，触控热区补足 `48dp`）。
+- **`≤ 4` 互斥选项**：使用凹槽分段控件 `LumaSegmented`。外层轨道为 `36dp` 视觉高、`10dp` 圆角的 `sunken` 表面（配 `1px` `hairline` 槽边），内缩 `3dp` 承载 `30dp` 视觉高、`7dp` 同心圆角的 `raised` 浮起选中滑块（配 `1px` `controlBorder` 微边，浅色落定后淡入 `control` `0 1 2 @ 5%` 微影、深色零阴影），遵循「选中靠高度」，触控热区补足 `48dp`。
+- **开放集合 / 多标签筛选**：使用圆角矩形筛选芯片 `LumaPill`（`S 30dp` 视觉高度、`8dp` 圆角，触控热区补足 `48dp`；未选中态默认为 `sunken` 底，`elevated` 态叠加 `1px` `controlBorder` 与浅色 `control` 微影）。
 
 ### Grouped Settings & Info Rows
 

@@ -17,8 +17,8 @@ class AdaptiveActionWidth extends StatelessWidget {
   final double maxWidth;
   final AlignmentGeometry alignment;
 
-  /// 根据可用宽度决定是否拉伸，避免宽屏表单按钮随页面无限增长。
-  /// 优先看局部约束；约束无界时退回视口宽度。
+  /// 窄视口铺满容器，宽视口限制在 [maxWidth] 与可用宽度两者较小值内并按 [alignment] 对齐，
+  /// 避免宽屏居中表单卡内的按钮因局部宽度小于 600dp 而被误拉满。
   @override
   Widget build(BuildContext context) {
     final viewportWidth = MediaQuery.sizeOf(context).width;
@@ -27,9 +27,7 @@ class AdaptiveActionWidth extends StatelessWidget {
         final availableWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : maxWidth;
-        final fillWidth =
-            (constraints.hasBoundedWidth ? availableWidth : viewportWidth) <
-            LumaLayout.actionWidthBreakpoint;
+        final fillWidth = viewportWidth < LumaLayout.actionWidthBreakpoint;
         final constrainedWidth = availableWidth > maxWidth
             ? maxWidth
             : availableWidth;

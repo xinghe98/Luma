@@ -316,19 +316,19 @@ abstract final class LumaLayout {
   static const pagePaddingTop = 12.0;
   static const pagePaddingBottom = 40.0;
 
-  /// 控件视觉高度三档（S 36 / M 44 / L 52）；触控区统一补足至 [minTapTarget]。
-  static const buttonHeightSmall = 36.0;
-  static const buttonHeight = 44.0;
-  static const buttonHeightLarge = 52.0;
-  static const iconButtonSize = 44.0;
+  /// 控件视觉高度三档（S 30 / M 36 / L 44）；触控区统一补足至 [minTapTarget]。
+  static const buttonHeightSmall = 30.0;
+  static const buttonHeight = 36.0;
+  static const buttonHeightLarge = 44.0;
+  static const iconButtonSize = 36.0;
   static const navigationBarHeight = 64.0;
   static const minTapTarget = 48.0;
   static const inputHeight = 52.0;
   static const actionWidthBreakpoint = 600.0;
-  static const actionMaxWidth = 280.0;
+  static const actionMaxWidth = 240.0;
 
   /// 宽屏短操作（断开、应用等）的宽度上限。
-  static const shortActionMaxWidth = 240.0;
+  static const shortActionMaxWidth = 200.0;
 
   static const scrollCacheExtent = 320.0;
 
@@ -419,6 +419,9 @@ abstract final class LumaSpacing {
 abstract final class LumaRadii {
   static const photo = 6.0;
   static const small = 10.0;
+  static const controlSmall = 8.0;
+  static const control = 10.0;
+  static const controlLarge = 12.0;
   static const poster = 12.0;
   static const medium = 14.0;
   static const cover = 14.0;

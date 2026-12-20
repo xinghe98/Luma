@@ -198,14 +198,17 @@ class CatalogDetailHero extends StatelessWidget {
                   ),
                   if (cue.showReplay) ...[
                     const SizedBox(height: LumaSpacing.xs),
-                    LumaButton(
-                      key: const ValueKey('catalog-detail-replay'),
-                      label: '从头播放',
-                      icon: Icons.replay_rounded,
-                      variant: LumaButtonVariant.ghost,
-                      size: LumaButtonSize.medium,
-                      expand: true,
-                      onPressed: () => onPlayFromStart(cue.startMediaId),
+                    Align(
+                      alignment: Alignment.center,
+                      child: LumaButton(
+                        key: const ValueKey('catalog-detail-replay'),
+                        label: '从头播放',
+                        icon: Icons.replay_rounded,
+                        variant: LumaButtonVariant.ghost,
+                        size: LumaButtonSize.small,
+                        expand: false,
+                        onPressed: () => onPlayFromStart(cue.startMediaId),
+                      ),
                     ),
                   ],
                 ],
@@ -274,7 +277,7 @@ class CatalogDetailHero extends StatelessWidget {
                             children: [
                               ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  minWidth: 168,
+                                  minWidth: 144,
                                 ),
                                 child: LumaButton(
                                   key: const ValueKey('catalog-detail-play'),

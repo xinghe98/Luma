@@ -131,12 +131,17 @@ void main() {
           expect(rects[i].left, greaterThan(rects[i - 1].right));
         }
 
-        // 悬浮栏限宽居中，不拉满整个 1280px 视口。
-        final barRect = tester.getRect(
-          find.byKey(const ValueKey('upload-action-bar')),
-        );
-        expect(barRect.width, lessThanOrEqualTo(480.01));
+        // 悬浮栏收紧至 16dp 圆角并限宽居中，内部按钮使用 M 档 36dp 视觉尺寸。
+        final barFinder = find.byKey(const ValueKey('upload-action-bar'));
+        final barRect = tester.getRect(barFinder);
+        expect(barRect.width, lessThanOrEqualTo(420.01));
         expect(barRect.center.dx, closeTo(640, 1));
+        expect(tester.widget<LumaSurface>(barFinder).radius, LumaRadii.large);
+        for (final button in tester.widgetList<LumaButton>(
+          find.descendant(of: barFinder, matching: find.byType(LumaButton)),
+        )) {
+          expect(button.size, LumaButtonSize.medium);
+        }
 
         // 宽屏点击目录卡弹出居中圆角弹窗并可切换来源。
         await tester.tap(find.byType(LumaTile));

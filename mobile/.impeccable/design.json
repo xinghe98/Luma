@@ -30,7 +30,8 @@
       "label": {"displayName": "Label", "purpose": "按钮、筛选与播放器状态。"}
     },
     "shadows": [
-      {"name": "light-card", "value": "0 1px 2px rgba(24,24,27,0.04), 0 6px 18px rgba(24,24,27,0.05)", "purpose": "浅色分组卡片、分段滑块与侧栏浮起胶囊。"},
+      {"name": "light-control", "value": "0 1px 2px rgba(24,24,27,0.05)", "purpose": "浅色次级按钮、图标钮与分段滑块的极轻贴地微影。"},
+      {"name": "light-card", "value": "0 1px 2px rgba(24,24,27,0.04), 0 6px 18px rgba(24,24,27,0.05)", "purpose": "浅色分组卡片、操作容器与侧栏浮起胶囊。"},
       {"name": "light-float", "value": "0 2px 4px rgba(24,24,27,0.04), 0 10px 22px rgba(24,24,27,0.08)", "purpose": "浅色浮层、菜单、弹窗与桌面主面板。"}
     ],
     "motion": [
@@ -52,6 +53,7 @@
       "清透画廊中性灰与中性石墨放映室四层单调表面阶梯",
       "选中靠高度、进行中靠颜色的克制分工，无浅色褐色强调字",
       "14 个自研 Luma* 轻量基础组件层",
+      "精致圆角矩形控件（30/36/44dp 高度、8/10/12dp 圆角、1px 微描边）与宽屏紧凑动作限宽",
       "150–250ms 的状态型动效"
     ],
     "rules": [

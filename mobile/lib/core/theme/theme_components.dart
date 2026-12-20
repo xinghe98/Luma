@@ -96,11 +96,11 @@ ThemeData applyLumaComponentThemes({
         borderSide: BorderSide(color: scheme.error, width: LumaStroke.focused),
       ),
     ),
-    // 兜底按钮主题：44 高胶囊形，padded 让触控区补足 48；TV 主题会放大到 56。
+    // 兜底按钮主题：36 高微圆角矩形，padded 让触控区补足 48；TV 主题会放大到 56。
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
@@ -111,7 +111,7 @@ ThemeData applyLumaComponentThemes({
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
@@ -123,7 +123,7 @@ ThemeData applyLumaComponentThemes({
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(0, LumaLayout.buttonHeight),
-        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
+        padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.sm),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: buttonShape,
@@ -138,7 +138,9 @@ ThemeData applyLumaComponentThemes({
           LumaLayout.iconButtonSize,
         ),
         tapTargetSize: MaterialTapTargetSize.padded,
-        shape: const CircleBorder(),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(LumaRadii.control),
+        ),
         iconSize: LumaIconSize.compact,
       ),
     ),

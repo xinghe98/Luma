@@ -51,9 +51,15 @@ void main() {
             lessThan(s.canvas.computeLuminance()),
             reason: '深色侧栏外壳必须比主面板更沉以建立分离感',
           );
+          expect(e.control, isEmpty);
           expect(e.card, isEmpty);
           expect(e.float, isEmpty);
         } else {
+          expect(e.control, isNotEmpty);
+          for (final shadow in e.control) {
+            expect(shadow.blurRadius, lessThanOrEqualTo(4));
+            expect(shadow.spreadRadius, 0);
+          }
           expect(e.card, isNotEmpty);
           expect(e.float, isNotEmpty);
           for (final shadow in [...e.card, ...e.float]) {
@@ -61,6 +67,8 @@ void main() {
             expect(shadow.spreadRadius, 0);
           }
         }
+        expect(s.controlBorder.a, greaterThan(0));
+        expect(LumaLayout.buttonHeight, LumaLayout.iconButtonSize);
 
         // 主 CTA 按钮文字对比度 >= 7.0，强调文字 >= 4.5。
         expect(

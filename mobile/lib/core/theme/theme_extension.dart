@@ -98,6 +98,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     required this.accentText,
     required this.accentTint,
     required this.hairline,
+    required this.controlBorder,
     required this.raisedBorder,
     required this.panelBorder,
     required this.isDark,
@@ -137,6 +138,9 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
   /// 列表组内缩进细线（6%–7% 极低存在感）。
   final Color hairline;
 
+  /// 次级按钮、图标钮与筛选控件的 1px 柔和微描边。
+  final Color controlBorder;
+
   /// 深色 `raised` 表面的极轻 1px 高光边（6% 中性白）；浅色为透明。
   final Color raisedBorder;
 
@@ -161,6 +165,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     accentText: LumaColors.lightAccentText,
     accentTint: LumaColors.lightAccent.withValues(alpha: 0.16),
     hairline: LumaColors.lightOnSurface.withValues(alpha: 0.06),
+    controlBorder: LumaColors.lightOnSurface.withValues(alpha: 0.11),
     raisedBorder: Colors.transparent,
     panelBorder: Colors.transparent,
     isDark: false,
@@ -182,6 +187,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     accentText: LumaColors.darkAccentText,
     accentTint: LumaColors.darkAccent.withValues(alpha: 0.16),
     hairline: LumaColors.darkOnSurface.withValues(alpha: 0.07),
+    controlBorder: LumaColors.darkOnSurface.withValues(alpha: 0.10),
     raisedBorder: LumaColors.darkOnSurface.withValues(alpha: 0.06),
     panelBorder: LumaColors.darkOnSurface.withValues(alpha: 0.06),
     isDark: true,
@@ -204,6 +210,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
     Color? accentText,
     Color? accentTint,
     Color? hairline,
+    Color? controlBorder,
     Color? raisedBorder,
     Color? panelBorder,
     bool? isDark,
@@ -224,6 +231,7 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
       accentText: accentText ?? this.accentText,
       accentTint: accentTint ?? this.accentTint,
       hairline: hairline ?? this.hairline,
+      controlBorder: controlBorder ?? this.controlBorder,
       raisedBorder: raisedBorder ?? this.raisedBorder,
       panelBorder: panelBorder ?? this.panelBorder,
       isDark: isDark ?? this.isDark,
@@ -252,6 +260,8 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
       accentText: Color.lerp(accentText, other.accentText, t) ?? accentText,
       accentTint: Color.lerp(accentTint, other.accentTint, t) ?? accentTint,
       hairline: Color.lerp(hairline, other.hairline, t) ?? hairline,
+      controlBorder:
+          Color.lerp(controlBorder, other.controlBorder, t) ?? controlBorder,
       raisedBorder:
           Color.lerp(raisedBorder, other.raisedBorder, t) ?? raisedBorder,
       panelBorder: Color.lerp(panelBorder, other.panelBorder, t) ?? panelBorder,
@@ -260,10 +270,17 @@ class LumaSurfaces extends ThemeExtension<LumaSurfaces> {
   }
 }
 
-/// 轻影两档阴影令牌：浅色使用中性石墨弥散阴影（blur ≤ 24, spread = 0），深色一律为空。
+/// 轻影阴影令牌：浅色使用中性石墨微影与两档弥散阴影（spread = 0），深色一律为空。
 @immutable
 class LumaElevation extends ThemeExtension<LumaElevation> {
-  const LumaElevation({required this.card, required this.float});
+  const LumaElevation({
+    required this.control,
+    required this.card,
+    required this.float,
+  });
+
+  /// 交互控件（次级按钮、图标钮、分段滑块）的极轻贴地微影。
+  final List<BoxShadow> control;
 
   /// 分组表面与标准卡片的柔和中性阴影。
   final List<BoxShadow> card;
@@ -272,6 +289,13 @@ class LumaElevation extends ThemeExtension<LumaElevation> {
   final List<BoxShadow> float;
 
   static final light = LumaElevation(
+    control: [
+      BoxShadow(
+        color: LumaColors.warmShadow.withValues(alpha: 0.05),
+        blurRadius: 2,
+        offset: const Offset(0, 1),
+      ),
+    ],
     card: [
       BoxShadow(
         color: LumaColors.warmShadow.withValues(alpha: 0.04),
@@ -298,7 +322,7 @@ class LumaElevation extends ThemeExtension<LumaElevation> {
     ],
   );
 
-  static const dark = LumaElevation(card: [], float: []);
+  static const dark = LumaElevation(control: [], card: [], float: []);
 
   /// 按语义层级返回阴影列表。
   List<BoxShadow> of(LumaElevationLevel level) => switch (level) {
@@ -308,14 +332,23 @@ class LumaElevation extends ThemeExtension<LumaElevation> {
   };
 
   @override
-  LumaElevation copyWith({List<BoxShadow>? card, List<BoxShadow>? float}) {
-    return LumaElevation(card: card ?? this.card, float: float ?? this.float);
+  LumaElevation copyWith({
+    List<BoxShadow>? control,
+    List<BoxShadow>? card,
+    List<BoxShadow>? float,
+  }) {
+    return LumaElevation(
+      control: control ?? this.control,
+      card: card ?? this.card,
+      float: float ?? this.float,
+    );
   }
 
   @override
   LumaElevation lerp(ThemeExtension<LumaElevation>? other, double t) {
     if (other is! LumaElevation) return this;
     return LumaElevation(
+      control: BoxShadow.lerpList(control, other.control, t) ?? control,
       card: BoxShadow.lerpList(card, other.card, t) ?? card,
       float: BoxShadow.lerpList(float, other.float, t) ?? float,
     );

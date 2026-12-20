@@ -337,7 +337,7 @@ class _VmessProxySheetContentState extends State<_VmessProxySheetContent> {
                 icon: Icons.close_rounded,
                 tooltip: '关闭',
                 variant: LumaIconButtonVariant.ghost,
-                size: 36,
+                size: 32,
                 backgroundColor: surfaces.sunken.withValues(alpha: 0.72),
                 iconColor: surfaces.muted,
                 onPressed: _busy ? null : () => Navigator.pop(context),
@@ -372,9 +372,20 @@ class _VmessProxySheetContentState extends State<_VmessProxySheetContent> {
     );
   }
 
-  /// 主操作全宽置顶；次级操作清晰分组；破坏性删除单独以分隔线与危险样式隔离在底部。
+  /// 构建弹层操作区：窄屏与 TV 端纵向全宽排布并隔离删除项；宽屏弹窗采用紧凑右对齐动作栏。
   List<Widget> _buildActionColumn({required bool showDisconnect}) {
     final surfaces = context.lumaSurfaces;
+    final isWideDialog =
+        !isTelevision &&
+        MediaQuery.sizeOf(context).width >= LumaLayout.actionWidthBreakpoint;
+
+    if (isWideDialog) {
+      return _buildWideDialogActions(
+        showDisconnect: showDisconnect,
+        surfaces: surfaces,
+      );
+    }
+
     final secondarySize =
         isTelevision ? LumaButtonSize.large : LumaButtonSize.medium;
 
@@ -509,6 +520,159 @@ class _VmessProxySheetContentState extends State<_VmessProxySheetContent> {
         size: secondarySize,
         expand: true,
         onPressed: _busy ? null : () => Navigator.pop(context),
+      ),
+    ];
+  }
+
+  /// 构建宽屏桌面弹窗的 36dp 紧凑动作栏；大字体或窄约束下自动将删除动作下移隔离以防挤压。
+  List<Widget> _buildWideDialogActions({
+    required bool showDisconnect,
+    required LumaSurfaces surfaces,
+  }) {
+    if (showDisconnect) {
+      final closeBtn = _actionButton(
+        label: '关闭',
+        variant: LumaButtonVariant.ghost,
+        size: LumaButtonSize.medium,
+        onPressed: _busy ? null : () => Navigator.pop(context),
+      );
+      final primaryDisconnectBtn = _actionButton(
+        label: _disconnectLabel,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.medium,
+        loading:
+            _controller.phase == VmessProxyPhase.stopping || _submitting,
+        onPressed: _busy ? null : () => unawaited(_disconnect()),
+      );
+      return [
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: LumaSpacing.xs,
+          runSpacing: LumaSpacing.xs,
+          children: [closeBtn, primaryDisconnectBtn],
+        ),
+      ];
+    }
+
+    final primaryLoading =
+        _submitting ||
+        _controller.phase == VmessProxyPhase.starting ||
+        _controller.phase == VmessProxyPhase.loading;
+
+    if (_replacing) {
+      final backSecondaryBtn = _actionButton(
+        label: '返回',
+        variant: LumaButtonVariant.secondary,
+        size: LumaButtonSize.medium,
+        onPressed: _busy
+            ? null
+            : () => setState(() {
+                _replacing = false;
+                _link.clear();
+              }),
+      );
+      final primarySaveStartBtn = _actionButton(
+        label: _replaceLabel,
+        variant: LumaButtonVariant.primary,
+        size: LumaButtonSize.medium,
+        loading: primaryLoading,
+        onPressed: _busy || _link.text.trim().isEmpty
+            ? null
+            : () => unawaited(_replaceAndStart()),
+      );
+      return [
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: LumaSpacing.xs,
+          runSpacing: LumaSpacing.xs,
+          children: [backSecondaryBtn, primarySaveStartBtn],
+        ),
+      ];
+    }
+
+    final cancelGhostBtn = _actionButton(
+      label: '取消',
+      variant: LumaButtonVariant.ghost,
+      size: LumaButtonSize.medium,
+      onPressed: _busy ? null : () => Navigator.pop(context),
+    );
+    final primaryBtn = _actionButton(
+      label: _primaryLabel,
+      variant: LumaButtonVariant.primary,
+      size: LumaButtonSize.medium,
+      loading: primaryLoading,
+      onPressed: _busy ? null : () => unawaited(_onPrimaryPressed()),
+    );
+
+    if (_hasSavedProfile) {
+      final deleteBtn = _actionButton(
+        label: '删除',
+        icon: Icons.delete_outline_rounded,
+        variant: LumaButtonVariant.destructive,
+        size: LumaButtonSize.medium,
+        onPressed: _busy ? null : () => unawaited(_delete()),
+      );
+      final replaceSecondaryBtn = _actionButton(
+        label: '更换节点',
+        variant: LumaButtonVariant.secondary,
+        size: LumaButtonSize.medium,
+        onPressed: _busy
+            ? null
+            : () => setState(() {
+                _replacing = true;
+                _link.clear();
+              }),
+      );
+      final trailingGroup = Wrap(
+        alignment: WrapAlignment.end,
+        spacing: LumaSpacing.xs,
+        runSpacing: LumaSpacing.xs,
+        children: [cancelGhostBtn, replaceSecondaryBtn, primaryBtn],
+      );
+
+      return [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scaledFont = MediaQuery.textScalerOf(context).scale(14);
+            if (constraints.maxWidth < 380 || scaledFont > 19.6) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  trailingGroup,
+                  const SizedBox(height: LumaSpacing.sm),
+                  SizedBox(
+                    height: LumaStroke.hairline,
+                    width: double.infinity,
+                    child: ColoredBox(color: surfaces.hairline),
+                  ),
+                  const SizedBox(height: LumaSpacing.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: deleteBtn,
+                  ),
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                deleteBtn,
+                const SizedBox(width: LumaSpacing.xs),
+                Expanded(child: trailingGroup),
+              ],
+            );
+          },
+        ),
+      ];
+    }
+
+    return [
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: LumaSpacing.xs,
+        runSpacing: LumaSpacing.xs,
+        children: [cancelGhostBtn, primaryBtn],
       ),
     ];
   }

@@ -23,7 +23,7 @@ class ImagePreviewNavigationBar extends StatelessWidget {
 
   final ImageGalleryController gallery;
 
-  /// TV：使用带文字的大号动作按钮；普通端使用 48dp 圆形图标按钮。
+  /// TV：使用带文字的大号动作按钮；普通端使用 40dp 圆形图标按钮（48dp 触控热区）。
   final bool television;
 
   /// TV：两个方向按钮的焦点节点，供工具栏与图片区安排焦点顺序。
@@ -225,7 +225,8 @@ class _NavButton extends StatelessWidget {
       tooltip: tooltip,
       focusNode: focusNode,
       variant: LumaIconButtonVariant.ghost,
-      size: LumaLayout.iconButtonSize,
+      size: 40,
+      shape: BoxShape.circle,
       backgroundColor: extras.badgeScrim,
       iconColor: extras.onPlayerInk,
       onPressed: onPressed,

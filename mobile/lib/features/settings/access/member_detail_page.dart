@@ -441,6 +441,8 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final isWideDialog =
+        MediaQuery.sizeOf(context).width >= LumaLayout.actionWidthBreakpoint;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -473,20 +475,41 @@ class _ResetPasswordSheetState extends State<_ResetPasswordSheet> {
           onSubmitted: (_) => _confirm(),
         ),
         const SizedBox(height: LumaSpacing.lg),
-        LumaButton(
-          label: '确认',
-          size: LumaButtonSize.large,
-          expand: true,
-          onPressed: _confirm,
-        ),
-        const SizedBox(height: LumaSpacing.xs),
-        LumaButton(
-          label: '取消',
-          variant: LumaButtonVariant.ghost,
-          size: LumaButtonSize.medium,
-          expand: true,
-          onPressed: () => Navigator.pop(context),
-        ),
+        if (isWideDialog)
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: LumaSpacing.xs,
+            runSpacing: LumaSpacing.xs,
+            children: [
+              LumaButton(
+                label: '取消',
+                variant: LumaButtonVariant.ghost,
+                size: LumaButtonSize.medium,
+                onPressed: () => Navigator.pop(context),
+              ),
+              LumaButton(
+                label: '确认',
+                size: LumaButtonSize.medium,
+                onPressed: _confirm,
+              ),
+            ],
+          )
+        else ...[
+          LumaButton(
+            label: '确认',
+            size: LumaButtonSize.large,
+            expand: true,
+            onPressed: _confirm,
+          ),
+          const SizedBox(height: LumaSpacing.xs),
+          LumaButton(
+            label: '取消',
+            variant: LumaButtonVariant.ghost,
+            size: LumaButtonSize.medium,
+            expand: true,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
       ],
     );
   }

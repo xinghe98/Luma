@@ -13,8 +13,10 @@ void main() {
 
   for (final (name, viewport, expectedWidth) in cases) {
     testWidgets('$name下主按钮使用合适宽度', (tester) async {
-      await tester.binding.setSurfaceSize(viewport);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = viewport;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -46,8 +48,10 @@ void main() {
   }
 
   testWidgets('宽屏短操作可使用更小上限并保持居中', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1200, 800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1200, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -56,7 +60,7 @@ void main() {
           body: Padding(
             padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.md),
             child: AdaptiveActionWidth(
-              maxWidth: 240,
+              maxWidth: LumaLayout.shortActionMaxWidth,
               child: FilledButton(
                 key: const ValueKey('short-action'),
                 onPressed: () {},
@@ -71,8 +75,42 @@ void main() {
     final buttonRect = tester.getRect(
       find.byKey(const ValueKey('short-action')),
     );
-    expect(buttonRect.width, 240);
+    expect(buttonRect.width, LumaLayout.shortActionMaxWidth);
     expect(buttonRect.center.dx, 600);
+  });
+
+  testWidgets('宽屏视口内的窄表单卡不误判为手机而拉满按钮', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LumaTheme.light(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 480,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: LumaSpacing.lg),
+                child: AdaptiveActionWidth(
+                  child: FilledButton(
+                    key: const ValueKey('card-action'),
+                    onPressed: () {},
+                    child: const Text('立即连接'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final buttonRect = tester.getRect(find.byKey(const ValueKey('card-action')));
+    expect(buttonRect.width, LumaLayout.actionMaxWidth);
+    expect(buttonRect.center.dx, closeTo(640, 0.01));
   });
 
   for (final (name, theme) in [
@@ -80,8 +118,10 @@ void main() {
     ('深色', LumaTheme.dark()),
   ]) {
     testWidgets('$name主题不强制普通按钮占满宽屏', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1200, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1200, 800);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
         MaterialApp(

@@ -260,7 +260,7 @@ class _LumaMenuDefaultTriggerState extends State<_LumaMenuDefaultTrigger> {
   @override
   Widget build(BuildContext context) {
     final surfaces = context.lumaSurfaces;
-    final radius = BorderRadius.circular(LumaRadii.pill);
+    final radius = BorderRadius.circular(LumaRadii.control);
     final fillColor = !widget.enabled
         ? Colors.transparent
         : _pressed

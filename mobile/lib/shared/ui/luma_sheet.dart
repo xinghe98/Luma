@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../app/app_scope.dart';
 import '../../core/theme.dart';
 import '../interaction/tv_key_bindings.dart';
+import 'luma_button.dart';
 
 /// 居中弹窗与底部抽屉切换的视口宽度阈值，复用全站 600dp 断点。
 const _sheetDialogBreakpoint = LumaLayout.actionWidthBreakpoint;
@@ -123,7 +124,7 @@ Future<T?> showLumaChoiceSheet<T>(
   );
 }
 
-/// 基于 [showLumaSheet] 打开确认弹层，主确认胶囊钮返回 true，取消或 Escape/返回键返回 false。
+/// 基于 [showLumaSheet] 打开确认弹层，主确认按钮返回 true，取消或 Escape/返回键返回 false。
 ///
 /// [destructive] 为 true 时确认按钮使用错误语义色；TV 端默认将初始焦点落在取消钮以防误触。
 Future<bool> showLumaConfirmSheet(
@@ -512,7 +513,7 @@ class _LumaSheetSurface extends StatelessWidget {
   }
 }
 
-/// 弹层右上角 48dp 触控区的圆形关闭按钮，不依赖 Material IconButton。
+/// 弹层右上角 48dp 触控区的 32dp 圆角矩形关闭按钮，不依赖 Material IconButton。
 class _LumaSheetCloseButton extends StatefulWidget {
   const _LumaSheetCloseButton({
     required this.isTelevision,
@@ -540,6 +541,7 @@ class _LumaSheetCloseButtonState extends State<_LumaSheetCloseButton> {
         ? surfaces.ink.withValues(alpha: LumaOpacity.hover)
         : surfaces.sunken.withValues(alpha: 0.72);
     final strokeWidth = widget.isTelevision ? LumaTvLayout.focusStroke : 2.0;
+    final borderRadius = BorderRadius.circular(LumaRadii.controlSmall);
 
     return Tooltip(
       message: '关闭',
@@ -577,14 +579,14 @@ class _LumaSheetCloseButtonState extends State<_LumaSheetCloseButton> {
                 child: AnimatedContainer(
                   duration: LumaMotion.forContext(context, LumaMotion.fast),
                   curve: LumaMotion.standard,
-                  width: 36,
-                  height: 36,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
                     color: fillColor,
+                    borderRadius: borderRadius,
                   ),
                   foregroundDecoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                    borderRadius: borderRadius,
                     border: _focused
                         ? Border.all(
                             color: surfaces.accent,
@@ -594,7 +596,7 @@ class _LumaSheetCloseButtonState extends State<_LumaSheetCloseButton> {
                   ),
                   child: Icon(
                     Icons.close_rounded,
-                    size: LumaIconSize.compact,
+                    size: 18.0,
                     color: _hovered ? surfaces.ink : surfaces.muted,
                   ),
                 ),
@@ -878,7 +880,6 @@ class _LumaConfirmBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final surfaces = context.lumaSurfaces;
     final isDialog =
         isTelevision ||
@@ -900,25 +901,45 @@ class _LumaConfirmBody extends StatelessWidget {
             final stackVertically =
                 !isDialog && (constraints.maxWidth < 280 || scaledFont > 22);
             final expandButtons = stackVertically || !isDialog;
-            final cancelButton = _LumaSheetPillButton(
+            final buttonSize = isTelevision
+                ? LumaButtonSize.large
+                : LumaButtonSize.medium;
+            final focusStroke = isTelevision ? LumaTvLayout.focusStroke : 2.0;
+
+            Widget cancelButton = LumaButton(
               label: cancelLabel,
-              backgroundColor: surfaces.sunken,
-              foregroundColor: surfaces.ink,
+              variant: LumaButtonVariant.secondary,
+              size: buttonSize,
               autofocus: isTelevision,
-              isTelevision: isTelevision,
               expand: expandButtons,
+              focusBorderWidth: focusStroke,
               onPressed: onCancel,
             );
-            final confirmButton = _LumaSheetPillButton(
+            Widget confirmButton = LumaButton(
               label: confirmLabel,
-              backgroundColor: destructive ? scheme.error : surfaces.primaryCta,
-              foregroundColor: destructive
-                  ? scheme.onError
-                  : surfaces.onPrimaryCta,
-              isTelevision: isTelevision,
+              variant: destructive
+                  ? LumaButtonVariant.destructive
+                  : LumaButtonVariant.primary,
+              size: buttonSize,
               expand: expandButtons,
+              focusBorderWidth: focusStroke,
               onPressed: onConfirm,
             );
+
+            if (isTelevision) {
+              const tvConstraints = BoxConstraints(
+                minHeight: LumaTvLayout.controlMinHeight,
+              );
+              cancelButton = ConstrainedBox(
+                constraints: tvConstraints,
+                child: cancelButton,
+              );
+              confirmButton = ConstrainedBox(
+                constraints: tvConstraints,
+                child: confirmButton,
+              );
+            }
+
             if (stackVertically) {
               return Column(
                 mainAxisSize: MainAxisSize.min,
@@ -933,7 +954,7 @@ class _LumaConfirmBody extends StatelessWidget {
             if (isDialog) {
               return Wrap(
                 alignment: WrapAlignment.end,
-                spacing: LumaSpacing.sm,
+                spacing: LumaSpacing.xs,
                 runSpacing: LumaSpacing.xs,
                 children: [cancelButton, confirmButton],
               );
@@ -948,128 +969,6 @@ class _LumaConfirmBody extends StatelessWidget {
           },
         ),
       ],
-    );
-  }
-}
-
-/// 确认弹层内部使用的胶囊按钮，视觉高度 44dp（TV 56dp），触控区补足至 48dp。
-class _LumaSheetPillButton extends StatefulWidget {
-  const _LumaSheetPillButton({
-    required this.label,
-    required this.backgroundColor,
-    required this.foregroundColor,
-    required this.isTelevision,
-    required this.onPressed,
-    this.autofocus = false,
-    this.expand = false,
-  });
-
-  final String label;
-  final Color backgroundColor;
-  final Color foregroundColor;
-  final bool isTelevision;
-  final VoidCallback onPressed;
-  final bool autofocus;
-  final bool expand;
-
-  @override
-  State<_LumaSheetPillButton> createState() => _LumaSheetPillButtonState();
-}
-
-class _LumaSheetPillButtonState extends State<_LumaSheetPillButton> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final surfaces = context.lumaSurfaces;
-    final visualHeight = widget.isTelevision
-        ? LumaTvLayout.controlMinHeight
-        : LumaLayout.buttonHeight;
-    final radius = BorderRadius.circular(LumaRadii.pill);
-    final overlay = _pressed
-        ? widget.foregroundColor.withValues(alpha: LumaOpacity.pressed)
-        : _hovered
-        ? widget.foregroundColor.withValues(alpha: LumaOpacity.hover)
-        : Colors.transparent;
-    final focusStroke = widget.isTelevision ? LumaTvLayout.focusStroke : 2.0;
-
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: FocusableActionDetector(
-        autofocus: widget.autofocus,
-        mouseCursor: SystemMouseCursors.click,
-        onFocusChange: (value) => setState(() => _focused = value),
-        onShowHoverHighlight: (value) => setState(() => _hovered = value),
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
-          ),
-          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: widget.isTelevision
-                  ? LumaTvLayout.controlMinHeight
-                  : LumaLayout.minTapTarget,
-            ),
-            child: Center(
-              heightFactor: 1,
-              widthFactor: widget.expand ? null : 1,
-              child: AnimatedContainer(
-                duration: LumaMotion.forContext(context, LumaMotion.fast),
-                curve: LumaMotion.standard,
-                width: widget.expand ? double.infinity : null,
-                constraints: BoxConstraints(
-                  minHeight: visualHeight,
-                  minWidth: 92,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: LumaSpacing.lg,
-                  vertical: LumaSpacing.xs + 2,
-                ),
-                decoration: BoxDecoration(
-                  color: Color.alphaBlend(overlay, widget.backgroundColor),
-                  borderRadius: radius,
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: _focused
-                      ? Border.all(color: surfaces.accent, width: focusStroke)
-                      : null,
-                ),
-                child: Center(
-                  widthFactor: widget.expand ? null : 1,
-                  child: Text(
-                    widget.label,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: widget.foregroundColor,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

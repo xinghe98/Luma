@@ -345,8 +345,24 @@ void main() {
       );
       expect(
         tester.getSize(find.byKey(const ValueKey('btn-l'))).height,
-        greaterThanOrEqualTo(LumaLayout.buttonHeightLarge),
+        greaterThanOrEqualTo(LumaLayout.minTapTarget),
       );
+      // 校验视觉高度与微圆角阶梯：S 30/8、M 36/10、L 44/12。
+      for (final (key, expectedHeight, expectedRadius) in [
+        (const ValueKey('btn-s'), LumaLayout.buttonHeightSmall, LumaRadii.controlSmall),
+        (const ValueKey('btn-m'), LumaLayout.buttonHeight, LumaRadii.control),
+        (const ValueKey('btn-l'), LumaLayout.buttonHeightLarge, LumaRadii.controlLarge),
+      ]) {
+        final visualFinder = find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(AnimatedContainer),
+        );
+        expect(tester.getSize(visualFinder).height, closeTo(expectedHeight, 0.5));
+        final dec =
+            tester.widget<AnimatedContainer>(visualFinder).decoration!
+                as BoxDecoration;
+        expect(dec.borderRadius, BorderRadius.circular(expectedRadius));
+      }
 
       expect(find.byIcon(Icons.link_rounded), findsNothing);
       final spinner = find.descendant(
@@ -424,9 +440,45 @@ void main() {
       expect(count, 2);
     });
 
+    testWidgets('secondary 变体使用 controlBorder 与贴地微影而非弥散大阴影', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          theme: LumaTheme.light(),
+          child: Center(
+            child: LumaButton(
+              label: '次级',
+              variant: LumaButtonVariant.secondary,
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+      final dec =
+          tester
+                  .widget<AnimatedContainer>(
+                    find.descendant(
+                      of: find.byType(LumaButton),
+                      matching: find.byType(AnimatedContainer),
+                    ),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(dec.color, LumaSurfaces.light.raised);
+      expect(
+        (dec.border! as Border).top.color,
+        LumaSurfaces.light.controlBorder,
+      );
+      expect(dec.boxShadow, LumaElevation.light.control);
+      for (final shadow in dec.boxShadow!) {
+        expect(shadow.blurRadius, lessThanOrEqualTo(4));
+      }
+    });
+
     testWidgets('adaptiveWidth 在窄屏占满并在宽屏限制宽度且居中', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
         _wrap(
@@ -448,7 +500,7 @@ void main() {
       );
       expect(tester.getRect(narrowPill).width, 358);
 
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      tester.view.physicalSize = const Size(1280, 800);
       await tester.pumpWidget(
         _wrap(
           theme: LumaTheme.light(),
@@ -547,9 +599,33 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('small-icon'))),
         const Size(48, 48),
       );
+      final smallIconVisual = find.descendant(
+        of: find.byKey(const ValueKey('small-icon')),
+        matching: find.byType(AnimatedContainer),
+      );
+      final smallIconDec =
+          tester.widget<AnimatedContainer>(smallIconVisual).decoration!
+              as BoxDecoration;
+      expect(smallIconDec.shape, BoxShape.rectangle);
+      expect(smallIconDec.borderRadius, BorderRadius.circular(LumaRadii.control));
+      expect(smallIconDec.boxShadow, LumaElevation.light.control);
+      expect(
+        (smallIconDec.border! as Border).top.color,
+        LumaSurfaces.light.controlBorder,
+      );
       expect(
         tester.getSize(find.byKey(const ValueKey('accent-play'))),
         const Size(56, 56),
+      );
+      final accentVisual = find.descendant(
+        of: find.byKey(const ValueKey('accent-play')),
+        matching: find.byType(AnimatedContainer),
+      );
+      expect(
+        (tester.widget<AnimatedContainer>(accentVisual).decoration!
+                as BoxDecoration)
+            .shape,
+        BoxShape.circle,
       );
 
       final playIcon = tester.widget<Icon>(
@@ -577,6 +653,34 @@ void main() {
         ),
       );
       expect(disabledIcon.color, LumaSurfaces.light.faint);
+    });
+
+    testWidgets('variant 在 surface 与 accent 之间动态切换时不触发 BoxDecoration 断言', (
+      tester,
+    ) async {
+      var selected = false;
+      await tester.pumpWidget(
+        _wrap(
+          theme: LumaTheme.light(),
+          child: StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: LumaIconButton(
+                icon: Icons.search_rounded,
+                tooltip: '切换搜索态',
+                variant: selected
+                    ? LumaIconButtonVariant.accent
+                    : LumaIconButtonVariant.surface,
+                onPressed: () => setState(() => selected = !selected),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(LumaIconButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('支持键盘焦点与 Enter/Space 激活', (tester) async {
@@ -662,10 +766,27 @@ void main() {
         return box.decoration! as BoxDecoration;
       }
 
-      // 未选中 elevated 使用 surface + card 阴影
+      // 未选中 elevated 使用 raised + controlBorder + 贴地微影，圆角 8dp。
       final unselectedDec = pillDecoration(const ValueKey('filter-pill'));
-      expect(unselectedDec.color, LumaSurfaces.light.surface);
-      expect(unselectedDec.boxShadow, isNotEmpty);
+      expect(unselectedDec.color, LumaSurfaces.light.raised);
+      expect(
+        unselectedDec.borderRadius,
+        BorderRadius.circular(LumaRadii.controlSmall),
+      );
+      expect(
+        (unselectedDec.border! as Border).top.color,
+        LumaSurfaces.light.controlBorder,
+      );
+      expect(unselectedDec.boxShadow, LumaElevation.light.control);
+      expect(
+        tester.getSize(
+          find.descendant(
+            of: find.byKey(const ValueKey('filter-pill')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        ).height,
+        closeTo(LumaLayout.buttonHeightSmall, 0.5),
+      );
 
       // 点击后选中，切换为 primaryCta
       await tester.tap(find.byKey(const ValueKey('filter-pill')));
@@ -794,7 +915,7 @@ void main() {
       expect(settledShadow, findsOneWidget);
     });
 
-    testWidgets('视觉轨道保持 44dp 高度居中于 48dp 触控区，与 44dp 圆形按钮视觉齐平', (
+    testWidgets('视觉轨道保持 36dp 高度居中于 48dp 触控区，与 36dp 图标按钮视觉齐平', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -831,8 +952,22 @@ void main() {
       final segRect = tester.getRect(
         find.byKey(const ValueKey('seg-height-check')),
       );
+      final trackBox = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('luma-segmented-track')),
+      );
+      expect(
+        (trackBox.decoration as BoxDecoration).borderRadius,
+        BorderRadius.circular(LumaRadii.control),
+      );
       final trackRect = tester.getRect(
         find.byKey(const ValueKey('luma-segmented-track')),
+      );
+      final settledShadowBox = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('luma-segmented-settled-shadow')),
+      );
+      expect(
+        (settledShadowBox.decoration as BoxDecoration).boxShadow,
+        LumaElevation.light.control,
       );
       final circleRect = tester.getRect(
         find.descendant(

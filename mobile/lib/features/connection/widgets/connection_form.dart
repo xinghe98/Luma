@@ -271,7 +271,7 @@ class _ConnectionFormState extends State<ConnectionForm> {
             label: isLoading ? '正在连接' : '立即连接',
             icon: Icons.link_rounded,
             size: LumaButtonSize.large,
-            expand: true,
+            adaptiveWidth: true,
             loading: isLoading,
             onPressed: !widget.enabled || isLoading ? null : _handleConnect,
           );

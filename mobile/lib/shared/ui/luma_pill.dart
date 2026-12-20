@@ -1,17 +1,17 @@
-// 轻影自研筛选与标签胶囊组件，取代 Material ChoiceChip / FilterChip / ActionChip。
+// 轻影自研筛选与标签芯片组件，取代 Material ChoiceChip / FilterChip / ActionChip。
 // 协同 LumaSurfaces、LumaElevation 与 LumaMotion 渲染选中、浮起与移除态，
-// 视觉高度 36dp 并统一补足至 48dp 触控热区，不持有筛选业务状态。
+// 视觉高度 30dp（8dp 圆角）并统一补足至 48dp 触控热区，不持有筛选业务状态。
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
 
-/// 轻影 36dp 视觉高度胶囊，适用于横向过滤条、排序开关与可移除标签。
+/// 轻影 30dp 视觉高度筛选标签（8dp 圆角），适用于横向过滤条、排序开关与可移除标签。
 ///
-/// 未选中时可按 [elevated] 在 `surfaces.sunken`（无阴影）与 `surfaces.surface`
-/// （浅色带 `card` 阴影）间切换；选中时可按 [accentSelected] 选择暖琥珀浅底或
+/// 未选中时可按 [elevated] 在 `surfaces.sunken`（无阴影）与带 `controlBorder` 及
+/// `control` 微影的浮起表面间切换；选中时可按 [accentSelected] 选择暖琥珀浅底或
 /// `surfaces.primaryCta` 实色底。
 class LumaPill extends StatefulWidget {
-  /// 创建轻影筛选或标签胶囊。
+  /// 创建轻影筛选或标签芯片。
   const LumaPill({
     super.key,
     required this.label,
@@ -41,7 +41,7 @@ class LumaPill extends StatefulWidget {
   /// 是否处于选中态。
   final bool selected;
 
-  /// 未选中态是否抬升为 `surfaces.surface` 并附带浅色 `card` 阴影。
+  /// 未选中态是否采用带微描边与 `control` 微影的浮起表面。
   final bool elevated;
 
   /// 选中态是否使用 `surfaces.accentTint` 底配 `surfaces.accentText` 字。
@@ -118,7 +118,7 @@ class _LumaPillState extends State<LumaPill> {
     final elevation = context.lumaElevation;
 
     final colors = _resolveColors(surfaces: surfaces, elevation: elevation);
-    final pillRadius = BorderRadius.circular(LumaRadii.pill);
+    final pillRadius = BorderRadius.circular(LumaRadii.controlSmall);
     const verticalTapInset =
         (LumaLayout.minTapTarget - LumaLayout.buttonHeightSmall) / 2;
 
@@ -134,7 +134,7 @@ class _LumaPillState extends State<LumaPill> {
         : surfaces.accent;
 
     // 当同时存在 onTap 与 onRemove 时，拆分为主区域与关闭按钮两个同级焦点/触控目标，
-    // 两者共享下方 36dp 视觉胶囊背景，同时各自享有完整 48dp 纵向触控热区。
+    // 两者共享下方 30dp 视觉圆角背景，同时各自享有完整 48dp 纵向触控热区。
     if (_hasMainAction && _hasRemoveAction) {
       return _buildSplitPill(
         surfaces: surfaces,
@@ -157,8 +157,8 @@ class _LumaPillState extends State<LumaPill> {
         minHeight: LumaLayout.buttonHeightSmall,
       ),
       padding: EdgeInsets.only(
-        left: 14,
-        right: widget.onRemove != null ? 10 : 14,
+        left: 10,
+        right: widget.onRemove != null ? 8 : 10,
         top: 4,
         bottom: 4,
       ),
@@ -182,8 +182,8 @@ class _LumaPillState extends State<LumaPill> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (widget.icon != null) ...[
-            Icon(widget.icon, size: 16, color: colors.foreground),
-            const SizedBox(width: 6),
+            Icon(widget.icon, size: 14, color: colors.foreground),
+            const SizedBox(width: 5),
           ],
           Flexible(
             child: Text(
@@ -195,12 +195,12 @@ class _LumaPillState extends State<LumaPill> {
             ),
           ),
           if (widget.trailingIcon != null) ...[
-            const SizedBox(width: 6),
-            Icon(widget.trailingIcon, size: 16, color: colors.foreground),
+            const SizedBox(width: 5),
+            Icon(widget.trailingIcon, size: 14, color: colors.foreground),
           ],
           if (widget.onRemove != null) ...[
-            const SizedBox(width: 6),
-            Icon(Icons.close_rounded, size: 15, color: colors.foreground),
+            const SizedBox(width: 5),
+            Icon(Icons.close_rounded, size: 14, color: colors.foreground),
           ],
         ],
       ),
@@ -383,8 +383,8 @@ class _LumaPillState extends State<LumaPill> {
                           ),
                           child: Padding(
                             padding: const EdgeInsets.only(
-                              left: 14,
-                              right: 6,
+                              left: 10,
+                              right: 4,
                               top: 10,
                               bottom: 10,
                             ),
@@ -394,10 +394,10 @@ class _LumaPillState extends State<LumaPill> {
                                 if (widget.icon != null) ...[
                                   Icon(
                                     widget.icon,
-                                    size: 16,
+                                    size: 14,
                                     color: colors.foreground,
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 5),
                                 ],
                                 Flexible(
                                   child: Text(
@@ -409,10 +409,10 @@ class _LumaPillState extends State<LumaPill> {
                                   ),
                                 ),
                                 if (widget.trailingIcon != null) ...[
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 5),
                                   Icon(
                                     widget.trailingIcon,
-                                    size: 16,
+                                    size: 14,
                                     color: colors.foreground,
                                   ),
                                 ],
@@ -492,7 +492,7 @@ class _LumaPillState extends State<LumaPill> {
                             minHeight: LumaLayout.minTapTarget,
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.only(right: 4),
                             child: Center(
                               child: AnimatedContainer(
                                 duration: LumaMotion.forContext(
@@ -500,8 +500,8 @@ class _LumaPillState extends State<LumaPill> {
                                   LumaMotion.fast,
                                 ),
                                 curve: LumaMotion.standard,
-                                width: 22,
-                                height: 22,
+                                width: 20,
+                                height: 20,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: removeBg,
@@ -514,7 +514,7 @@ class _LumaPillState extends State<LumaPill> {
                                 ),
                                 child: Icon(
                                   Icons.close_rounded,
-                                  size: 14,
+                                  size: 13,
                                   color: colors.foreground,
                                 ),
                               ),
@@ -558,7 +558,10 @@ class _LumaPillState extends State<LumaPill> {
         return _PillColors(
           background: bg,
           foreground: surfaces.accentText,
-          border: null,
+          border: Border.all(
+            color: surfaces.accent.withValues(alpha: 0.35),
+            width: LumaStroke.hairline,
+          ),
           shadows: const [],
         );
       }
@@ -577,7 +580,7 @@ class _LumaPillState extends State<LumaPill> {
     }
 
     if (widget.elevated) {
-      final base = surfaces.surface;
+      final base = surfaces.isDark ? surfaces.surface : surfaces.raised;
       final bg = _pressed
           ? Color.alphaBlend(surfaces.ink.withValues(alpha: 0.08), base)
           : _hovered
@@ -586,13 +589,11 @@ class _LumaPillState extends State<LumaPill> {
       return _PillColors(
         background: bg,
         foreground: surfaces.ink,
-        border: surfaces.isDark
-            ? Border.all(
-                color: surfaces.raisedBorder,
-                width: LumaStroke.hairline,
-              )
-            : null,
-        shadows: elevation.card,
+        border: Border.all(
+          color: surfaces.controlBorder,
+          width: LumaStroke.hairline,
+        ),
+        shadows: _pressed ? const [] : elevation.control,
       );
     }
 

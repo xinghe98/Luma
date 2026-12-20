@@ -1,4 +1,4 @@
-// 轻影自研胶囊按钮组件，取代 Material 默认按钮，统一四档视觉变体与三档尺寸。
+// 轻影自研圆角矩形按钮组件，取代 Material 默认按钮，统一四档视觉变体与三档尺寸。
 // 协同 LumaSurfaces、LumaElevation、LumaMotion 与 AdaptiveActionWidth 渲染状态，
 // 仅维护悬停、按压与键盘焦点外观，不持有业务状态。
 import 'package:flutter/material.dart';
@@ -9,15 +9,15 @@ import '../layout/adaptive_action_width.dart';
 /// 按钮视觉层级：主操作、次操作、幽灵文字与破坏性操作。
 enum LumaButtonVariant { primary, secondary, ghost, destructive }
 
-/// 按钮视觉高度档位：小 36dp、中 44dp、大 52dp，外层触控区均补足至至少 48dp。
+/// 按钮视觉尺寸档位：小 30dp（8dp 圆角）、中 36dp（10dp 圆角）、大 44dp（12dp 圆角），外层触控区均补足至至少 48dp。
 enum LumaButtonSize { small, medium, large }
 
-/// 轻影基础胶囊按钮，支持鼠标悬停、按压反馈、键盘焦点环与 Enter/Space 激活。
+/// 轻影基础圆角矩形按钮，支持鼠标悬停、按压反馈、键盘焦点环与 Enter/Space 激活。
 ///
 /// 禁用态使用 `surfaces.sunken` 底色配 `surfaces.faint` 文字，加载态禁止点击并以
-/// 16dp 柔和进度环替代前置图标。
+/// 同尺寸柔和进度环替代前置图标。
 class LumaButton extends StatefulWidget {
-  /// 创建轻影胶囊按钮。
+  /// 创建轻影圆角矩形按钮。
   ///
   /// 当 [playAccent] 为 true 且 [variant] 为 [LumaButtonVariant.primary] 时，
   /// 前置图标采用 `surfaces.playIconOnPrimaryCta`（浅色暖石墨主钮配暖琥珀三角，
@@ -47,7 +47,7 @@ class LumaButton extends StatefulWidget {
   /// 点击或键盘激活回调；为 null 且未加载时进入禁用态。
   final VoidCallback? onPressed;
 
-  /// 可选前置图标；[loading] 为 true 时由 16dp 进度环替代。
+  /// 可选前置图标；[loading] 为 true 时由柔和进度环替代。
   final IconData? icon;
 
   /// 视觉变体，默认为 [LumaButtonVariant.primary]。
@@ -62,7 +62,7 @@ class LumaButton extends StatefulWidget {
   /// 为 true 且为幽灵按钮时，文字与图标使用 `surfaces.accentText`。
   final bool accentText;
 
-  /// 是否处于加载态；为 true 时阻止交互并展示 16dp 柔和转圈。
+  /// 是否处于加载态；为 true 时阻止交互并展示柔和转圈。
   final bool loading;
 
   /// 是否横向占满可用宽度。
@@ -126,7 +126,7 @@ class _LumaButtonState extends State<LumaButton> {
       scheme: scheme,
       elevation: elevation,
     );
-    final pillRadius = BorderRadius.circular(LumaRadii.pill);
+    final buttonRadius = BorderRadius.circular(metrics.radius);
     final effectiveExpand = widget.expand || widget.adaptiveWidth;
     final verticalTapInset = metrics.height < LumaLayout.minTapTarget
         ? (LumaLayout.minTapTarget - metrics.height) / 2
@@ -162,13 +162,13 @@ class _LumaButtonState extends State<LumaButton> {
       ),
       decoration: BoxDecoration(
         color: colors.background,
-        borderRadius: pillRadius,
+        borderRadius: buttonRadius,
         border: colors.border,
         boxShadow: colors.shadows,
       ),
       foregroundDecoration: _focused
           ? BoxDecoration(
-              borderRadius: pillRadius,
+              borderRadius: buttonRadius,
               border: Border.all(
                 color: focusColor,
                 width: widget.focusBorderWidth,
@@ -181,17 +181,17 @@ class _LumaButtonState extends State<LumaButton> {
         children: [
           if (widget.loading) ...[
             SizedBox(
-              width: 16,
-              height: 16,
+              width: metrics.spinnerSize,
+              height: metrics.spinnerSize,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 valueColor: AlwaysStoppedAnimation<Color>(colors.icon),
               ),
             ),
-            const SizedBox(width: LumaSpacing.xs),
+            SizedBox(width: metrics.iconGap),
           ] else if (widget.icon != null) ...[
             Icon(widget.icon, size: metrics.iconSize, color: colors.icon),
-            const SizedBox(width: LumaSpacing.xs),
+            SizedBox(width: metrics.iconGap),
           ],
           Flexible(
             child: Text(
@@ -314,7 +314,7 @@ class _LumaButtonState extends State<LumaButton> {
       LumaButtonVariant.primary => () {
         final base = surfaces.primaryCta;
         final bg = _pressed
-            ? Color.lerp(base, Colors.black, 0.06)!
+            ? Color.lerp(base, Colors.black, 0.08)!
             : _hovered
             ? Color.lerp(base, Colors.white, 0.04)!
             : base;
@@ -329,7 +329,7 @@ class _LumaButtonState extends State<LumaButton> {
         );
       }(),
       LumaButtonVariant.secondary => () {
-        final base = surfaces.surface;
+        final base = surfaces.isDark ? surfaces.surface : surfaces.raised;
         final bg = _pressed
             ? Color.alphaBlend(surfaces.ink.withValues(alpha: 0.08), base)
             : _hovered
@@ -339,17 +339,19 @@ class _LumaButtonState extends State<LumaButton> {
           background: bg,
           foreground: surfaces.ink,
           icon: surfaces.ink,
-          border: surfaces.isDark
-              ? Border.all(
-                  color: surfaces.raisedBorder,
-                  width: LumaStroke.hairline,
-                )
-              : null,
-          shadows: elevation.card,
+          border: Border.all(
+            color: _hovered && !_pressed
+                ? surfaces.ink.withValues(alpha: 0.16)
+                : surfaces.controlBorder,
+            width: LumaStroke.hairline,
+          ),
+          shadows: _pressed ? const [] : elevation.control,
         );
       }(),
       LumaButtonVariant.ghost => () {
-        final fg = widget.accentText ? surfaces.accentText : surfaces.muted;
+        final fg = widget.accentText
+            ? surfaces.accentText
+            : (_hovered ? surfaces.ink : surfaces.muted);
         final bg = _pressed
             ? surfaces.ink.withValues(alpha: LumaOpacity.pressed)
             : _hovered
@@ -364,16 +366,17 @@ class _LumaButtonState extends State<LumaButton> {
         );
       }(),
       LumaButtonVariant.destructive => () {
-        final bg = _pressed
-            ? scheme.error.withValues(alpha: 0.24)
-            : _hovered
-            ? scheme.error.withValues(alpha: 0.18)
-            : scheme.error.withValues(alpha: 0.12);
+        final bg = scheme.error.withValues(
+          alpha: _pressed ? 0.22 : _hovered ? 0.16 : 0.10,
+        );
         return _ButtonColors(
           background: bg,
           foreground: scheme.error,
           icon: scheme.error,
-          border: null,
+          border: Border.all(
+            color: scheme.error.withValues(alpha: 0.22),
+            width: LumaStroke.hairline,
+          ),
           shadows: const [],
         );
       }(),
@@ -384,34 +387,49 @@ class _LumaButtonState extends State<LumaButton> {
 class _ButtonMetrics {
   const _ButtonMetrics({
     required this.height,
+    required this.radius,
     required this.horizontalPadding,
     required this.verticalPadding,
     required this.iconSize,
+    required this.iconGap,
+    required this.spinnerSize,
   });
 
   final double height;
+  final double radius;
   final double horizontalPadding;
   final double verticalPadding;
   final double iconSize;
+  final double iconGap;
+  final double spinnerSize;
 
   factory _ButtonMetrics.fromSize(LumaButtonSize size) => switch (size) {
     LumaButtonSize.small => const _ButtonMetrics(
       height: LumaLayout.buttonHeightSmall,
-      horizontalPadding: 14,
+      radius: LumaRadii.controlSmall,
+      horizontalPadding: 11,
       verticalPadding: 4,
-      iconSize: 16,
+      iconSize: 15,
+      iconGap: 5,
+      spinnerSize: 14,
     ),
     LumaButtonSize.medium => const _ButtonMetrics(
       height: LumaLayout.buttonHeight,
-      horizontalPadding: 20,
+      radius: LumaRadii.control,
+      horizontalPadding: 14,
       verticalPadding: 6,
-      iconSize: 18,
+      iconSize: 16,
+      iconGap: 6,
+      spinnerSize: 16,
     ),
     LumaButtonSize.large => const _ButtonMetrics(
       height: LumaLayout.buttonHeightLarge,
-      horizontalPadding: 24,
+      radius: LumaRadii.controlLarge,
+      horizontalPadding: 18,
       verticalPadding: 8,
-      iconSize: 20,
+      iconSize: 18,
+      iconGap: 6,
+      spinnerSize: 16,
     ),
   };
 }

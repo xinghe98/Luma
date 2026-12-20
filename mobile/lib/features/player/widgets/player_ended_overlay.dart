@@ -1,5 +1,5 @@
 // 播放结束态覆盖层：居中展示暗透图标徽章、「已播放完毕」与重播、下一集（可选）、
-// 返回胶囊按钮。内部固定使用深色观影主题下的 LumaButton，避免浅色主题出现白底浮块。
+// 返回操作按钮。内部固定使用深色观影主题下的 LumaButton，避免浅色主题出现白底浮块。
 // 纯展示组件，不持有状态，重播、连播与退出通过回调交还调用方。
 import 'package:flutter/material.dart';
 
@@ -22,7 +22,7 @@ class PlayerEndedOverlay extends StatelessWidget {
   final VoidCallback onExit;
   final bool television;
 
-  /// 可选下一集回调；存在时展示「下一集」为主按钮，其余动作降为次级胶囊钮。
+  /// 可选下一集回调；存在时展示「下一集」为主按钮，其余动作降为次级按钮。
   final VoidCallback? onNextEpisode;
 
   @override
@@ -34,6 +34,16 @@ class PlayerEndedOverlay extends StatelessWidget {
         : LumaButtonSize.medium;
     final focusWidth = television ? LumaTvLayout.focusStroke : 2.0;
     final hasNext = onNextEpisode != null;
+
+    Widget wrapTv(Widget child) {
+      if (!television) return child;
+      return ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: LumaTvLayout.controlMinHeight,
+        ),
+        child: child,
+      );
+    }
 
     return Center(
       child: Padding(
@@ -78,32 +88,38 @@ class PlayerEndedOverlay extends StatelessWidget {
                 runSpacing: LumaSpacing.xs,
                 children: [
                   if (hasNext)
-                    LumaButton(
-                      label: '下一集',
-                      icon: Icons.skip_next_rounded,
-                      variant: LumaButtonVariant.primary,
-                      size: buttonSize,
-                      autofocus: television,
-                      focusBorderWidth: focusWidth,
-                      onPressed: onNextEpisode,
+                    wrapTv(
+                      LumaButton(
+                        label: '下一集',
+                        icon: Icons.skip_next_rounded,
+                        variant: LumaButtonVariant.primary,
+                        size: buttonSize,
+                        autofocus: television,
+                        focusBorderWidth: focusWidth,
+                        onPressed: onNextEpisode,
+                      ),
                     ),
-                  LumaButton(
-                    label: '重播',
-                    icon: Icons.replay_rounded,
-                    variant: hasNext
-                        ? LumaButtonVariant.secondary
-                        : LumaButtonVariant.primary,
-                    size: buttonSize,
-                    autofocus: television && !hasNext,
-                    focusBorderWidth: focusWidth,
-                    onPressed: controller.replay,
+                  wrapTv(
+                    LumaButton(
+                      label: '重播',
+                      icon: Icons.replay_rounded,
+                      variant: hasNext
+                          ? LumaButtonVariant.secondary
+                          : LumaButtonVariant.primary,
+                      size: buttonSize,
+                      autofocus: television && !hasNext,
+                      focusBorderWidth: focusWidth,
+                      onPressed: controller.replay,
+                    ),
                   ),
-                  LumaButton(
-                    label: '返回',
-                    variant: LumaButtonVariant.secondary,
-                    size: buttonSize,
-                    focusBorderWidth: focusWidth,
-                    onPressed: onExit,
+                  wrapTv(
+                    LumaButton(
+                      label: '返回',
+                      variant: LumaButtonVariant.secondary,
+                      size: buttonSize,
+                      focusBorderWidth: focusWidth,
+                      onPressed: onExit,
+                    ),
                   ),
                 ],
               ),

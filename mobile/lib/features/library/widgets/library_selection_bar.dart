@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme.dart';
 import '../../../shared/ui/luma_ui.dart';
 
-/// 底部悬浮批量操作胶囊栏；[deleting] 时切换为进度提示与停止按钮。
+/// 底部悬浮圆角批量操作栏；宽屏限宽居中，[deleting] 时切换为进度提示与停止按钮。
 class LibrarySelectionBar extends StatelessWidget {
   const LibrarySelectionBar({
     super.key,
@@ -61,15 +61,15 @@ class LibrarySelectionBar extends StatelessWidget {
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: 600),
             child: LumaSurface(
               key: const ValueKey('library-selection-bar'),
               raised: true,
-              radius: LumaRadii.extraLarge,
+              radius: LumaRadii.large,
               elevation: LumaElevationLevel.float,
               padding: const EdgeInsets.symmetric(
                 horizontal: LumaSpacing.md,
-                vertical: LumaSpacing.xs,
+                vertical: LumaSpacing.xxs,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

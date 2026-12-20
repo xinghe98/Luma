@@ -28,7 +28,8 @@ class LumaSegmentOption<T> {
   final IconData? icon;
 }
 
-/// 轻影凹槽分段控件，外层为 `surfaces.sunken` 胶囊轨道，选中滑块抬升至 `surfaces.raised`。
+/// 轻影凹槽分段控件，外层为 36dp 视觉高（10dp 圆角）的 `surfaces.sunken` 轨道，
+/// 内缩 3dp 后承载 30dp 视觉高（7dp 同心圆角）的 `surfaces.raised` 浮起选中滑块。
 ///
 /// [expanded] 为 true 时各选项等宽撑满可用宽度；为 false 时紧凑自适应宽并在窄屏或
 /// 大字体缩放下支持横向滚动，每个选项均具备独立无障碍语义、键盘激活与 ≥ 48dp 触控高。
@@ -64,7 +65,7 @@ class LumaSegmented<T> extends StatefulWidget {
 
 class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
     with TickerProviderStateMixin {
-  static const double _trackPadding = 4.0;
+  static const double _trackPadding = 3.0;
   static const double _verticalTapInset =
       (LumaLayout.minTapTarget - LumaLayout.buttonHeight) / 2;
 
@@ -299,7 +300,8 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
 
     final surfaces = context.lumaSurfaces;
     final elevation = context.lumaElevation;
-    final pillRadius = BorderRadius.circular(LumaRadii.pill);
+    final trackRadius = BorderRadius.circular(LumaRadii.control);
+    final thumbRadius = BorderRadius.circular(LumaRadii.controlSmall - 1);
     final selectedIndex = _selectedIndex;
     final useMeasuredThumb = !widget.expanded && _spans.length == widget.options.length;
     final fallbackStaticThumb = !widget.expanded && !useMeasuredThumb;
@@ -357,7 +359,7 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
                   child: _buildThumbVisual(
                     surfaces: surfaces,
                     elevation: elevation,
-                    pillRadius: pillRadius,
+                    thumbRadius: thumbRadius,
                   ),
                 ),
               ),
@@ -377,8 +379,8 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
       );
     }
 
-    // 外层轨道视觉高度按 44dp（与圆形图标钮及 M 号胶囊一致）落在 ≥ 48dp 触控区内，
-    // 滑块内缩 4dp 后为 36dp，与同行筛选胶囊视觉齐平。
+    // 外层轨道视觉高度按 36dp（与默认图标按钮及 M 号按钮一致）落在 ≥ 48dp 触控区内，
+    // 滑块内缩 3dp 后为 30dp（7dp 同心圆角），与同行筛选标签视觉齐平。
     final track = Stack(
       alignment: Alignment.centerLeft,
       children: [
@@ -392,7 +394,11 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
               key: const ValueKey('luma-segmented-track'),
               decoration: BoxDecoration(
                 color: surfaces.sunken,
-                borderRadius: pillRadius,
+                borderRadius: trackRadius,
+                border: Border.all(
+                  color: surfaces.hairline,
+                  width: LumaStroke.hairline,
+                ),
               ),
             ),
           ),
@@ -418,22 +424,20 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
   Widget _buildThumbVisual({
     required LumaSurfaces surfaces,
     required LumaElevation elevation,
-    required BorderRadius pillRadius,
+    required BorderRadius thumbRadius,
   }) {
     final thumbFill = DecoratedBox(
       decoration: BoxDecoration(
         color: surfaces.raised,
-        borderRadius: pillRadius,
-        border: surfaces.isDark
-            ? Border.all(
-                color: surfaces.raisedBorder,
-                width: LumaStroke.hairline,
-              )
-            : null,
+        borderRadius: thumbRadius,
+        border: Border.all(
+          color: surfaces.controlBorder,
+          width: LumaStroke.hairline,
+        ),
       ),
     );
 
-    if (_isSliding || elevation.card.isEmpty) {
+    if (_isSliding || elevation.control.isEmpty) {
       return thumbFill;
     }
 
@@ -446,8 +450,8 @@ class _LumaSegmentedState<T> extends State<LumaSegmented<T>>
             child: DecoratedBox(
               key: const ValueKey('luma-segmented-settled-shadow'),
               decoration: BoxDecoration(
-                borderRadius: pillRadius,
-                boxShadow: elevation.card,
+                borderRadius: thumbRadius,
+                boxShadow: elevation.control,
               ),
             ),
           ),
@@ -535,7 +539,7 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
     final theme = Theme.of(context);
     final surfaces = context.lumaSurfaces;
     final elevation = context.lumaElevation;
-    final pillRadius = BorderRadius.circular(LumaRadii.pill);
+    final thumbRadius = BorderRadius.circular(LumaRadii.controlSmall - 1);
 
     final fg = !widget.enabled
         ? surfaces.faint
@@ -560,17 +564,15 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
     final staticDecoration = widget.renderStaticThumb
         ? BoxDecoration(
             color: surfaces.raised,
-            borderRadius: pillRadius,
-            border: surfaces.isDark
-                ? Border.all(
-                    color: surfaces.raisedBorder,
-                    width: LumaStroke.hairline,
-                  )
-                : null,
-            boxShadow: elevation.card,
+            borderRadius: thumbRadius,
+            border: Border.all(
+              color: surfaces.controlBorder,
+              width: LumaStroke.hairline,
+            ),
+            boxShadow: elevation.control,
           )
         : interactionFill != null
-        ? BoxDecoration(color: interactionFill, borderRadius: pillRadius)
+        ? BoxDecoration(color: interactionFill, borderRadius: thumbRadius)
         : null;
 
     return Semantics(
@@ -647,7 +649,7 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
                     position: DecorationPosition.foreground,
                     decoration: _focused
                         ? BoxDecoration(
-                            borderRadius: pillRadius,
+                            borderRadius: thumbRadius,
                             border: Border.all(
                               color: surfaces.accent,
                               width: widget.focusBorderWidth,
@@ -658,10 +660,8 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
                       decoration: staticDecoration ?? const BoxDecoration(),
                       child: Padding(
                         padding: EdgeInsets.symmetric(
-                          horizontal: widget.expanded
-                              ? LumaSpacing.xs
-                              : LumaSpacing.md,
-                          vertical: LumaSpacing.xs - 2,
+                          horizontal: widget.expanded ? LumaSpacing.xs : 12,
+                          vertical: 4,
                         ),
                         child: Row(
                           mainAxisSize: widget.expanded
@@ -670,8 +670,8 @@ class _LumaSegmentCellState extends State<_LumaSegmentCell> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             if (widget.icon != null) ...[
-                              Icon(widget.icon, size: 16, color: fg),
-                              const SizedBox(width: 6),
+                              Icon(widget.icon, size: 15, color: fg),
+                              const SizedBox(width: 5),
                             ],
                             Flexible(
                               child: Text(

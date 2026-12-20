@@ -49,11 +49,12 @@ class LumaTopBar extends StatelessWidget {
        floatingBack = false,
        _applyHorizontalInset = true;
 
-  /// 创建详情顶部栏：左侧圆形返回钮、居中标题与右侧视觉对称操作区。
+  /// 创建详情顶部栏：左侧返回钮、居中标题与右侧视觉对称操作区。
   ///
-  /// [floatingBack] 为 true 时用于详情封面之上，深浅主题一律保持
+  /// [floatingBack] 为 true 时用于详情封面之上，深浅主题一律保持 44dp
   /// [LumaColors.brandPaper] 近白圆底与 [LumaColors.brandGraphite] 深色图标；
-  /// 非浮起态使用 `surfaces.raised`、浮起阴影与 `surfaces.ink`。
+  /// 非浮起态使用 36dp 圆角矩形 `surfaces.raised`、`surfaces.controlBorder` 微描边、
+  /// `elevation.control` 贴地微影与 `surfaces.ink`。
   const LumaTopBar.detail({
     super.key,
     this.title,
@@ -446,7 +447,7 @@ class _ActionGroup extends StatelessWidget {
   }
 }
 
-/// 详情顶栏圆形返回钮：44dp 视觉圆盘嵌于 48dp 触控与焦点区内。
+/// 详情顶栏返回钮：浮起态保留 44dp 近白圆盘，常规态采用 36dp 圆角矩形表面，触控区均为 48dp。
 class _DetailBackButton extends StatelessWidget {
   const _DetailBackButton({
     super.key,
@@ -462,13 +463,30 @@ class _DetailBackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surfaces = context.lumaSurfaces;
-    // 浮起返回钮跨深浅主题锁定为近白圆底配深石墨图标，保证亮/暗封面均清晰可读。
+    final elevation = context.lumaElevation;
+    // 浮起返回钮跨深浅主题锁定为 44dp 近白圆底配深石墨图标，保证亮/暗封面均清晰可读。
+    final visualSize = floatingBack ? 44.0 : LumaLayout.iconButtonSize;
     final bgColor = floatingBack ? LumaColors.brandPaper : surfaces.raised;
     final iconColor = floatingBack ? LumaColors.brandGraphite : surfaces.ink;
-    final shadows = context.lumaElevation.of(LumaElevationLevel.float);
-    final border = !floatingBack && surfaces.raisedBorder.a > 0
-        ? Border.all(color: surfaces.raisedBorder, width: LumaStroke.hairline)
-        : null;
+    final iconSize = floatingBack ? LumaIconSize.compact : 18.0;
+    final focusRadius = BorderRadius.circular(
+      floatingBack ? LumaRadii.pill : LumaRadii.control,
+    );
+    final decoration = floatingBack
+        ? BoxDecoration(
+            color: bgColor,
+            shape: BoxShape.circle,
+            boxShadow: elevation.float,
+          )
+        : BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(LumaRadii.control),
+            boxShadow: elevation.control,
+            border: Border.all(
+              color: surfaces.controlBorder,
+              width: LumaStroke.hairline,
+            ),
+          );
 
     return SizedBox(
       width: LumaLayout.minTapTarget,
@@ -476,23 +494,18 @@ class _DetailBackButton extends StatelessWidget {
       child: LumaFocusableSurface(
         label: '返回',
         onActivate: onActivate,
-        borderRadius: BorderRadius.circular(LumaRadii.pill),
+        borderRadius: focusRadius,
         focusBorderWidth: focusBorderWidth,
         child: Center(
           child: SizedBox(
-            width: LumaLayout.iconButtonSize,
-            height: LumaLayout.iconButtonSize,
+            width: visualSize,
+            height: visualSize,
             child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: bgColor,
-                shape: BoxShape.circle,
-                boxShadow: shadows,
-                border: border,
-              ),
+              decoration: decoration,
               child: Center(
                 child: Icon(
                   Icons.arrow_back_rounded,
-                  size: LumaIconSize.compact,
+                  size: iconSize,
                   color: iconColor,
                 ),
               ),

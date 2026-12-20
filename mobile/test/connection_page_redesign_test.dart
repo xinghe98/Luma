@@ -84,15 +84,26 @@ void main() {
         isNot(Theme.of(context).colorScheme.error),
       );
 
-      // 主按钮为 L 尺寸全宽 LumaButton。
+      // 主按钮为 L 档：手机端铺满表单卡片，宽屏视觉体收束至 actionMaxWidth 并水平居中于卡片。
       final connectFinder = find.widgetWithText(LumaButton, '立即连接');
       expect(connectFinder, findsOneWidget);
-      final connectSize = tester.getSize(connectFinder);
-      expect(
-        connectSize.height,
-        greaterThanOrEqualTo(LumaLayout.buttonHeightLarge),
+      final connectVisualRect = tester.getRect(
+        find.descendant(
+          of: connectFinder,
+          matching: find.byType(AnimatedContainer),
+        ),
       );
-      expect(connectSize.width, greaterThan(cardRect.width - 64));
+      expect(tester.getSize(connectFinder).height, greaterThanOrEqualTo(LumaLayout.minTapTarget));
+      expect(connectVisualRect.height, closeTo(LumaLayout.buttonHeightLarge, 0.5));
+      if (size.width < LumaLayout.actionWidthBreakpoint) {
+        expect(connectVisualRect.width, greaterThan(cardRect.width - 64));
+      } else {
+        expect(connectVisualRect.width, closeTo(LumaLayout.actionMaxWidth, 0.5));
+        expect(
+          (connectVisualRect.center.dx - cardRect.center.dx).abs(),
+          lessThan(1.0),
+        );
+      }
     });
   }
 
@@ -258,7 +269,12 @@ void main() {
       ),
       'vmess://redesign-node',
     );
-    await tester.tap(find.widgetWithText(LumaButton, '保存并启动'));
+    // 宽屏弹窗操作按钮为紧凑合身宽度，不拉满整个弹窗。
+    final saveButtonFinder = find.widgetWithText(LumaButton, '保存并启动');
+    final saveButton = tester.widget<LumaButton>(saveButtonFinder);
+    expect(saveButton.expand, isFalse);
+    expect(saveButton.size, LumaButtonSize.medium);
+    await tester.tap(saveButtonFinder);
     await tester.pumpAndSettle();
 
     expect(find.text('代理已开 · 家庭节点'), findsOneWidget);
