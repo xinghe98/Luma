@@ -1,5 +1,5 @@
-// 设置页：普通端使用 720dp 限宽 LumaPage 与 LumaGroup 分组组织服务器、外观、媒体库、网络、访问与断开动作；
-// TV 端保持独立的 TvSettingsContent 分支，管理入口仅在普通端展示。
+// 设置页：普通端使用 720dp 限宽 LumaPage 与 LumaGroup 分组组织服务器、外观、桌面窗口、媒体库、网络、访问与断开动作；
+// TV 端保持独立的 TvSettingsContent 分支，管理入口与桌面窗口偏好仅在各自支持的普通端宿主展示。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -12,6 +12,7 @@ import '../../core/extensions.dart';
 import '../../core/theme.dart';
 import '../../data/proxy/vmess_proxy_controller.dart';
 import '../../data/repositories/source_repository.dart';
+import '../../data/storage/desktop_preference_store.dart';
 import '../../data/update/lan_update_config.dart';
 import '../../shared/states/skeleton.dart';
 import '../../shared/ui/luma_ui.dart';
@@ -174,6 +175,37 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ],
                   ),
+                  if (!isTelevision && settings.supportsDesktopShell) ...[
+                    const SizedBox(height: LumaSpacing.lg),
+                    LumaGroup(
+                      title: '桌面窗口',
+                      footer:
+                          '最小化到托盘后，主窗口隐藏且正在播放的视频会保留在独立桌面小窗；可通过系统托盘菜单彻底退出。',
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(LumaSpacing.sm),
+                          child: LumaSegmented<DesktopCloseBehavior>(
+                            key: const ValueKey(
+                              'settings-close-behavior-segmented',
+                            ),
+                            expanded: true,
+                            value: settings.closeBehavior,
+                            onChanged: settings.setCloseBehavior,
+                            options: const [
+                              LumaSegmentOption(
+                                value: DesktopCloseBehavior.hideToTray,
+                                label: '最小化到托盘',
+                              ),
+                              LumaSegmentOption(
+                                value: DesktopCloseBehavior.exitApp,
+                                label: '直接退出应用',
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: LumaSpacing.lg),
                   LumaGroup(
                     title: '媒体库',

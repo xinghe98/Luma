@@ -33,6 +33,7 @@ class PlayerController extends ChangeNotifier {
     this.initializationTimeout = const Duration(seconds: 20),
     @visibleForTesting this.debugPlatformPlayerFactory,
     @visibleForTesting this.debugVideoControllerFactory,
+    @visibleForTesting this.debugExternalWindowBinder,
   }) : _item = item,
        _media = media,
        _apiSession = apiSession,
@@ -72,6 +73,10 @@ class PlayerController extends ChangeNotifier {
   /// 测试注入视频控制器创建方式；返回 null 时只验证播放状态，不创建纹理。
   @visibleForTesting
   final VideoController? Function(Player player)? debugVideoControllerFactory;
+
+  /// 测试注入外部视频窗口绑定方式；为空时在已打开的 NativePlayer 上热切换 wid/vo。
+  @visibleForTesting
+  final Future<void> Function(int? hwnd)? debugExternalWindowBinder;
 
   /// 位置与目标相差不超过此值视为已到位：同位置定位或精确定位落地都属这种情况。
   /// 仅当命令已被原生接受且原生报告不再定位时才用它收束，更远的位置不驱动滑块。
@@ -141,6 +146,14 @@ class PlayerController extends ChangeNotifier {
   double _volumeBeforeMute = 1;
   bool _muted = false;
   int _initializationGeneration = 0;
+  int? _externalWindowHandle;
+  int? _desiredExternalWindowHandle;
+  int? _appliedExternalWindowHandle;
+  bool _playerOpenedForExternalWindow = false;
+  Future<void>? _voSwitchChain;
+
+  /// 当前已绑定到视频解码器的外部原生窗口句柄；使用 Flutter 纹理时为 null。
+  int? get externalVideoWindowHandle => _externalWindowHandle;
 
   Duration get position => _position;
   bool get playing => _playing;
@@ -247,6 +260,10 @@ class PlayerController extends ChangeNotifier {
       _videoController = null;
       _initialized = false;
       _embeddedVideoOutput = false;
+      _playerOpenedForExternalWindow = false;
+      if (debugExternalWindowBinder == null) {
+        _appliedExternalWindowHandle = null;
+      }
       _resetSeekState();
       _bufferingWatchdog?.cancel();
       _bufferingWatchdog = null;
@@ -316,6 +333,15 @@ class PlayerController extends ChangeNotifier {
       if (_disposed || generation != _initializationGeneration) {
         await _disposePlayer(player);
         return;
+      }
+      _playerOpenedForExternalWindow = true;
+      if (_desiredExternalWindowHandle != null ||
+          _appliedExternalWindowHandle != null) {
+        await _scheduleExternalWindowSync();
+        if (_disposed || generation != _initializationGeneration) {
+          await _disposePlayer(player);
+          return;
+        }
       }
       await player.setVolume(_volume * 100);
       if (_speed != 1) await player.setRate(_speed);
@@ -389,6 +415,10 @@ class PlayerController extends ChangeNotifier {
     final player = _player;
     _player = null;
     _videoController = null;
+    _playerOpenedForExternalWindow = false;
+    if (debugExternalWindowBinder == null) {
+      _appliedExternalWindowHandle = null;
+    }
     _detachPlayerSubscriptions();
     _initialized = false;
     _initializationFailed = true;
@@ -1199,6 +1229,118 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// 按总时长比例（0.0 到 1.0）定位到目标位置，供桌面独立小窗进度条调用；
+  /// 总时长未知或比例非有限数时安全忽略。
+  void seekToFraction(double fraction) {
+    if (_disposed || !fraction.isFinite) return;
+    final totalMs = duration.inMilliseconds;
+    if (totalMs <= 0) return;
+    final clamped = fraction.clamp(0.0, 1.0);
+    final target = Duration(milliseconds: (totalMs * clamped).round());
+    _requestSeek(
+      target,
+      resumeAfter: _playing || (_seekRequest?.resumeAfter ?? false),
+    );
+  }
+
+  /// 将视频输出热切换到指定原生窗口句柄（> 0），传 null 或非正数时切回 Flutter 纹理。
+  /// 连续切换通过串行队列按序落实最新目标；初始化未完成时先记录目标并由起播链路应用。
+  Future<void> setExternalVideoWindow(int? hwnd) {
+    final target = (hwnd != null && hwnd > 0) ? hwnd : null;
+    _desiredExternalWindowHandle = target;
+    if (_disposed) return Future<void>.value();
+    return _scheduleExternalWindowSync();
+  }
+
+  Future<void> _scheduleExternalWindowSync() {
+    final active = _voSwitchChain;
+    if (active != null) return active;
+    final future = _drainExternalWindowSync();
+    _voSwitchChain = future;
+    return future;
+  }
+
+  Future<void> _drainExternalWindowSync() async {
+    try {
+      while (!_disposed) {
+        final target = _desiredExternalWindowHandle;
+        final binder = debugExternalWindowBinder;
+        if (binder != null) {
+          if (_appliedExternalWindowHandle == target) break;
+          await binder(target);
+          if (_disposed) break;
+          _appliedExternalWindowHandle = target;
+          if (_externalWindowHandle != target) {
+            _externalWindowHandle = target;
+            notifyListeners();
+          }
+          continue;
+        }
+
+        final player = _player;
+        final platform = player?.platform;
+        if (player == null ||
+            !_playerOpenedForExternalWindow ||
+            platform is! NativePlayer) {
+          if (target == null && _externalWindowHandle != null) {
+            _appliedExternalWindowHandle = null;
+            _externalWindowHandle = null;
+            notifyListeners();
+          }
+          break;
+        }
+
+        if (_appliedExternalWindowHandle == target) break;
+        final applied = await _applyNativeExternalWindow(
+          player,
+          platform,
+          target,
+        );
+        if (!applied) break;
+      }
+    } finally {
+      _voSwitchChain = null;
+    }
+  }
+
+  Future<bool> _applyNativeExternalWindow(
+    Player player,
+    NativePlayer platform,
+    int? target,
+  ) async {
+    try {
+      if (target != null) {
+        await platform.setProperty('vid', 'no');
+        await platform.setProperty('wid', target.toString());
+        await platform.setProperty('vo', 'gpu');
+        await platform.setProperty('hwdec', 'auto-safe');
+        await platform.setProperty('vid', 'auto');
+      } else {
+        await platform.setProperty('vid', 'no');
+        await platform.setProperty('wid', '-1');
+        await platform.setProperty('vo', 'libmpv');
+        await platform.setProperty('vid', 'auto');
+      }
+    } on Object {
+      if (_disposed || !identical(_player, player)) return false;
+      if (target == null) {
+        _appliedExternalWindowHandle = null;
+        if (_externalWindowHandle != null) {
+          _externalWindowHandle = null;
+          notifyListeners();
+        }
+      }
+      return false;
+    }
+    if (_disposed || !identical(_player, player)) return false;
+    _appliedExternalWindowHandle = target;
+    if (_externalWindowHandle != target) {
+      _externalWindowHandle = target;
+      notifyListeners();
+    }
+    return true;
+  }
+
   /// 开始拖动预览并暂时暂停播放；取代旧定位的续作，保留拖动前的播放意图。
   void beginScrub() {
     if (_scrubbing) return;
@@ -1403,6 +1545,10 @@ class PlayerController extends ChangeNotifier {
     final player = _player;
     _player = null;
     _videoController = null;
+    _playerOpenedForExternalWindow = false;
+    _appliedExternalWindowHandle = null;
+    _desiredExternalWindowHandle = null;
+    _externalWindowHandle = null;
     _detachPlayerSubscriptions();
     if (player != null) unawaited(_disposePlayer(player));
     super.dispose();

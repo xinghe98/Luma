@@ -12,6 +12,7 @@ import 'app/app_dependencies.dart';
 import 'app/app_device_profile.dart';
 import 'app/app_metadata.g.dart';
 import 'app/app_router.dart';
+import 'app/desktop_shell_coordinator.dart';
 import 'app/open_source_licenses.dart';
 import 'app/app_scope.dart';
 import 'app/app_window_controller.dart';
@@ -78,6 +79,7 @@ class _LumaAppState extends State<LumaApp> {
   late final ThemeData _lightTheme;
   late final ThemeData _darkTheme;
   late final AppLifecycleListener _lifecycleListener;
+  late final DesktopShellCoordinator _desktopShellCoordinator;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
   bool _splashVisible = true;
@@ -98,11 +100,22 @@ class _LumaAppState extends State<LumaApp> {
       onStateChange: _handleLifecycleState,
       onExitRequested: _handleExitRequested,
     );
+    _desktopShellCoordinator = DesktopShellCoordinator(
+      shell: widget.dependencies.desktopShell,
+      settings: widget.dependencies.settings,
+      playerSession: widget.dependencies.playerSession,
+      onCleanupBeforeExit: _performCleanupBeforeExit,
+      onExpandPlayerRoute: _expandPlayerRoute,
+      onMainWindowActivated: () {
+        unawaited(widget.dependencies.update.onAppResumed());
+      },
+    )..attach();
     widget.dependencies.update.addListener(_handleUpdateStateChanged);
     if (widget.ownsDependencies) {
       widget.dependencies.update.onRequestAppExit = _exitForInstallerUpdate;
       unawaited(widget.dependencies.restoreSession());
       unawaited(widget.dependencies.settings.restoreThemeMode());
+      unawaited(widget.dependencies.settings.restoreDesktopPreferences());
     }
   }
 
@@ -141,10 +154,29 @@ class _LumaAppState extends State<LumaApp> {
   }
 
   Future<void> _exitForInstallerUpdate() async {
-    await _handleExitRequested();
+    if (widget.dependencies.desktopShell.isSupported) {
+      await _desktopShellCoordinator.requestExit();
+    } else {
+      await _performCleanupBeforeExit();
+    }
     if (AppWindowController.isWindows) {
       exit(0);
     }
+  }
+
+  void _expandPlayerRoute(String mediaId) {
+    if (!mounted) return;
+    final navigator = _router.routerDelegate.navigatorKey.currentState;
+    // 若顶层存在命令式图片预览或动作弹层，先退回声明式路由页，避免播放器页被压在预览层下方。
+    navigator?.popUntil((route) => route.settings is Page || route.isFirst);
+    final currentPath = _router.routerDelegate.currentConfiguration.uri.path;
+    if (currentPath == '/player/$mediaId') return;
+    unawaited(
+      _router.pushNamed<void>(
+        AppRoute.player,
+        pathParameters: {'mediaId': mediaId},
+      ),
+    );
   }
 
   void _handleLifecycleState(AppLifecycleState state) {
@@ -161,7 +193,7 @@ class _LumaAppState extends State<LumaApp> {
     }
   }
 
-  Future<AppExitResponse> _handleExitRequested() async {
+  Future<void> _performCleanupBeforeExit() async {
     try {
       await Future.wait<void>([
         widget.dependencies.playerSession.close(invalidateCatalog: false),
@@ -171,6 +203,10 @@ class _LumaAppState extends State<LumaApp> {
     } on Object {
       // 关闭前最佳努力清理超时或失败都不阻塞退出。
     }
+  }
+
+  Future<AppExitResponse> _handleExitRequested() async {
+    await _performCleanupBeforeExit();
     return AppExitResponse.exit;
   }
 
@@ -191,6 +227,7 @@ class _LumaAppState extends State<LumaApp> {
     if (widget.ownsDependencies) {
       widget.dependencies.update.onRequestAppExit = null;
     }
+    _desktopShellCoordinator.dispose();
     _lifecycleListener.dispose();
     _router.dispose();
     if (widget.ownsDependencies) widget.dependencies.dispose();
@@ -251,10 +288,7 @@ class _LumaAppState extends State<LumaApp> {
                 if (!isTelevision)
                   MiniPlayerOverlay(
                     session: widget.dependencies.playerSession,
-                    onExpand: (mediaId) => _router.pushNamed<void>(
-                      AppRoute.player,
-                      pathParameters: {'mediaId': mediaId},
-                    ),
+                    onExpand: _expandPlayerRoute,
                   ),
               ],
             );

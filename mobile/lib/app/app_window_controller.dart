@@ -1,5 +1,6 @@
 // Windows 窗口控制器负责应用初始尺寸、最小尺寸和首次居中。
-// 仅在 Windows 桌面端初始化；关闭行为交给系统宿主，避免 Flutter 回调阻塞退出。
+// 仅在 Windows 桌面端初始化；关闭拦截与系统托盘驻留由原生 DesktopShellPlugin 接管，
+// 此处保持 window_manager 不拦截 WM_CLOSE，避免第三方插件回调阻塞退出。
 import 'dart:io';
 
 import 'package:flutter/material.dart';

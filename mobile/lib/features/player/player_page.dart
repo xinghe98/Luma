@@ -48,6 +48,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 创建控制器后立即施加暂停；返回前台不自动清除。
   bool _tvMustStartPaused = false;
   bool _minimizing = false;
+  bool _routeLeft = false;
   bool _loading = false;
   bool _fullscreen = false;
   String? _loadError;
@@ -68,7 +69,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // 无 initialItem 的加载/错误路径同样先完成该初始化。
     final dependencies = AppScope.of(context);
     _isTelevision = dependencies.deviceProfile.isTelevision;
-    _systemUi = PlayerSystemUiSession(television: _isTelevision);
+    final desktopShellSupported =
+        dependencies.playerSession.desktopShell?.isSupported ?? false;
+    _systemUi = PlayerSystemUiSession(
+      desktop: desktopShellSupported ? true : null,
+      television: _isTelevision,
+    );
     if (_isTelevision) {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
@@ -109,6 +115,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _controller = controller;
     _session = session;
     _interaction = interaction;
+    if (!_isTelevision) {
+      session.registerActivePageMinimizer(_minimizeForTrayHide);
+    }
     final dependencies = AppScope.of(context);
     final selection = PlayerSelectionController(
       player: controller,
@@ -180,9 +189,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _loadGeneration++;
     _selection?.dispose();
     _selection = null;
+    _session?.unregisterActivePageMinimizer(_minimizeForTrayHide);
     // 收起过程中若页面被提前卸下（系统返回等），仍要进入小窗，避免无 UI 续播。
-    if (_minimizing) {
-      _session?.minimize();
+    if (_minimizing && !(_session?.minimized ?? false)) {
+      unawaited(_session?.minimizeToPreferredTarget());
     }
     final interaction = _interaction;
     _interaction = null;
@@ -250,8 +260,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       controller: controller,
       interaction: interaction,
       selection: _selection,
-      // 收起过程中先卸下全屏纹理，从小窗还原时等小窗纹理卸载完毕再挂载，避免双绑定。
-      attachVideo: !_minimizing && !(session?.miniSurfaceMounted ?? false),
+      // 收起过程、应用内小窗尚未卸载或桌面独立小窗尚未解绑时均不挂载全屏纹理，避免双绑定。
+      attachVideo:
+          !_minimizing &&
+          !(session?.miniSurfaceMounted ?? false) &&
+          !(session?.detachedToDesktop ?? false),
       onBack: _closeAndPop,
       onMinimize: _isTelevision ? null : _minimizeAndPop,
       onRotate: systemUi != null && systemUi.canRotate
@@ -295,21 +308,61 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  /// 收起页面时保留会话，由应用根层悬浮小窗继续展示。
+  /// 收起播放器页面并转入桌面独立小窗或应用内悬浮小窗。
   void _minimizeAndPop() {
     if (_minimizing) return;
-    // 先卸全屏纹理，下一帧再让小窗接管并 pop。
+    // 先卸下全屏纹理，下一帧再还原窗口全屏样式、切入小窗并离开路由。
     setState(() => _minimizing = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      _session?.minimize();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          unawaited(_systemUi?.exit());
-          Navigator.of(context).pop();
-        }
-      });
+      await _exitPresentationForMinimize();
+      if (!mounted) return;
+      await _session?.minimizeToPreferredTarget();
+      if (!mounted) return;
+      _leavePlayerRoute();
     });
+  }
+
+  /// 主窗口隐藏到托盘前由会话调用：先卸下全屏纹理并退出桌面全屏，再切入独立小窗并退栈；
+  /// 窗口非活跃不泵帧时通过 250ms 超时兜底，确保主窗口隐藏流程不被卡住。
+  Future<void> _minimizeForTrayHide() async {
+    if (!mounted) return;
+    if (!_minimizing) {
+      setState(() => _minimizing = true);
+      final frameSettled = Completer<void>();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!frameSettled.isCompleted) frameSettled.complete();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+      await frameSettled.future.timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () {},
+      );
+    }
+    await _exitPresentationForMinimize();
+    await _session?.minimizeToPreferredTarget();
+    if (!mounted) return;
+    _leavePlayerRoute();
+  }
+
+  Future<void> _exitPresentationForMinimize() async {
+    final systemUi = _systemUi;
+    if (systemUi == null) return;
+    await systemUi.exit();
+    if (mounted && _fullscreen != systemUi.fullScreen) {
+      setState(() => _fullscreen = systemUi.fullScreen);
+    }
+  }
+
+  void _leavePlayerRoute() {
+    if (_routeLeft || !mounted) return;
+    _routeLeft = true;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+    context.go(AppDestination.landingPath(television: _isTelevision));
   }
 
   /// 正常返回会结束播放，避免未明确收起时继续占用解码器；
@@ -317,12 +370,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _closeAndPop() {
     unawaited(_systemUi?.exit());
     unawaited(_session?.close());
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      navigator.pop();
-      return;
-    }
-    context.go(AppDestination.landingPath(television: _isTelevision));
+    _leavePlayerRoute();
   }
 
   /// TV 分层返回：速度弹窗打开时由其自身路由响应 Back；否则先隐藏可见

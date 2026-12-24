@@ -41,7 +41,10 @@ class MiniPlayerOverlay extends StatelessWidget {
     listenable: session,
     builder: (context, _) {
       final player = session.player;
-      if (!session.minimized || player == null) return const SizedBox.shrink();
+      // 桌面原生独立小窗激活期间不重复挂载应用内小窗，移动端或降级回退时照常渲染。
+      if (!session.inAppMinimized || player == null) {
+        return const SizedBox.shrink();
+      }
       final card = _MiniPlayerCard(
         session: session,
         controller: player,

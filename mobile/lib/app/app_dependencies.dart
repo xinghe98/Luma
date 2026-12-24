@@ -34,7 +34,9 @@ import '../data/storage/server_alias_store.dart';
 import '../data/storage/secure_upload_target_store.dart';
 import '../data/storage/theme_preference_store.dart';
 import '../data/storage/connection_form_store.dart';
+import '../data/storage/desktop_preference_store.dart';
 import '../data/storage/secure_connection_form_store.dart';
+import '../data/storage/secure_desktop_preference_store.dart';
 import '../data/storage/secure_theme_preference_store.dart';
 import '../data/storage/upload_target_store.dart';
 import '../data/update/app_update_models.dart';
@@ -52,6 +54,7 @@ import 'app_device_profile.dart';
 import 'controllers/media_controller.dart';
 import 'controllers/session_controller.dart';
 import 'controllers/settings_controller.dart';
+import 'desktop_shell_bridge.dart';
 
 class AppDependencies {
   AppDependencies({
@@ -61,6 +64,8 @@ class AppDependencies {
     ApiSession? apiSession,
     SettingsController? settingsController,
     ThemePreferenceStore? themeStore,
+    DesktopPreferenceStore? desktopStore,
+    DesktopShellBridge? desktopShell,
     Dio? dio,
     CredentialStore? credentialStore,
     ConnectionFormStore? connectionFormStore,
@@ -77,12 +82,17 @@ class AppDependencies {
     this.mediaRelay,
     MediaRequestRouter? mediaRequestRouter,
     UpdateController? updateController,
-  }) : media = MediaController(mediaRepository),
+  }) : desktopShell = desktopShell ?? const NoOpDesktopShellBridge(),
+       media = MediaController(mediaRepository),
        session = SessionController(),
        settings =
            settingsController ??
            SettingsController(
              themeStore: themeStore,
+             desktopStore: desktopStore,
+             supportsDesktopShell:
+                 !deviceProfile.isTelevision &&
+                 (desktopShell?.isSupported ?? false),
              initialThemeMode: deviceProfile.isTelevision
                  ? ThemeMode.dark
                  : ThemeMode.system,
@@ -122,6 +132,7 @@ class AppDependencies {
       onCatalogInvalidated: catalog.invalidate,
       mediaRequestRouter: _mediaRequestRouter,
       preferDirectHardwareDecoding: deviceProfile.isTelevision,
+      desktopShell: this.desktopShell,
     );
     connection = ConnectionController(
       connectionService: connectionService,
@@ -195,6 +206,9 @@ class AppDependencies {
       activeProxyProfileId: () => proxyController?.activeProfileId,
     );
     const updateInstaller = PlatformAppUpdateInstaller();
+    final desktopShell = deviceProfile.isTelevision
+        ? const NoOpDesktopShellBridge()
+        : MethodChannelDesktopShellBridge();
     final updateController = UpdateController(
       updater: createLanUpdater(
         deviceProfile: deviceProfile,
@@ -208,10 +222,14 @@ class AppDependencies {
       connectionService: connectionService,
       deviceProfile: deviceProfile,
       apiSession: apiSession,
+      desktopShell: desktopShell,
       settingsController: SettingsController(
         scanRepository: ApiScanRepository(client, sources),
         sourceRepository: sources,
         themeStore: SecureThemePreferenceStore(secureStorage),
+        desktopStore: SecureDesktopPreferenceStore(secureStorage),
+        supportsDesktopShell:
+            !deviceProfile.isTelevision && desktopShell.isSupported,
         initialThemeMode: deviceProfile.isTelevision
             ? ThemeMode.dark
             : ThemeMode.system,
@@ -249,6 +267,9 @@ class AppDependencies {
 
   /// 启动时解析一次的设备形态；呈现与输入分支只读取，不再各自探测平台。
   final AppDeviceProfile deviceProfile;
+
+  /// Windows 桌面托盘、关闭拦截与原生独立小窗桥接；非桌面端与默认测试为空操作实现。
+  final DesktopShellBridge desktopShell;
   final ApiSession apiSession;
   late final PlayerSessionController playerSession;
   final CatalogStore catalog;
@@ -500,6 +521,7 @@ class AppDependencies {
     final proxyController = proxy;
     if (proxyController != null) unawaited(proxyController.disposeProxy());
     playerSession.dispose();
+    desktopShell.dispose();
     connection.dispose();
     mediaBranchPrewarmer.dispose();
     media.dispose();

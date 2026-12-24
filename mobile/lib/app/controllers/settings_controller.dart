@@ -1,3 +1,5 @@
+// 应用级设置与后台扫描状态控制器：管理主题模式、桌面主窗口关闭偏好、内存图片缓存及媒体源扫描进度轮询；
+// 协同 ThemePreferenceStore、DesktopPreferenceStore、ScanRepository 与 SourceRepository 向设置页提供响应式状态。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,28 +8,47 @@ import '../../core/extensions.dart';
 import '../../data/models/api_scan.dart';
 import '../../data/repositories/scan_repository.dart';
 import '../../data/repositories/source_repository.dart';
+import '../../data/storage/desktop_preference_store.dart';
 import '../../data/storage/theme_preference_store.dart';
 
+/// 管理客户端本机偏好（主题、桌面窗口关闭行为）、图片缓存清理与服务端媒体扫描轮询状态。
 class SettingsController extends ChangeNotifier {
+  /// 创建设置控制器；本地偏好存储与扫描仓储均支持按宿主能力可选注入。
   SettingsController({
     ScanRepository? scanRepository,
     SourceRepository? sourceRepository,
     ThemePreferenceStore? themeStore,
+    DesktopPreferenceStore? desktopStore,
     this.scanPollInterval = const Duration(seconds: 1),
     this.initialThemeMode = ThemeMode.system,
+    this.supportsDesktopShell = false,
+    this.initialCloseBehavior = DesktopCloseBehavior.hideToTray,
   }) : _scanRepository = scanRepository,
        _sourceRepository = sourceRepository,
        _themeStore = themeStore,
-       _themeMode = initialThemeMode;
+       _desktopStore = desktopStore,
+       _themeMode = initialThemeMode,
+       _closeBehavior = initialCloseBehavior;
 
   final ScanRepository? _scanRepository;
   final SourceRepository? _sourceRepository;
   final ThemePreferenceStore? _themeStore;
+  final DesktopPreferenceStore? _desktopStore;
+
+  /// 后台扫描任务处于运行态时的状态轮询间隔。
   final Duration scanPollInterval;
 
   /// 构造时确定的首帧主题；普通端跟随系统，TV 默认深色。
   final ThemeMode initialThemeMode;
+
+  /// 当前宿主是否具备桌面托盘与窗口关闭驻留能力。
+  final bool supportsDesktopShell;
+
+  /// 构造时确定的默认桌面主窗口关闭行为。
+  final DesktopCloseBehavior initialCloseBehavior;
+
   ThemeMode _themeMode;
+  DesktopCloseBehavior _closeBehavior;
   double? _scanProgress;
   String? _scanError;
   int _scanGeneration = 0;
@@ -35,14 +56,29 @@ class SettingsController extends ChangeNotifier {
   List<ScanJob> _scanJobs = const [];
   Map<String, String> _sourceNames = const {};
 
+  /// 当前生效的主题模式。
   ThemeMode get themeMode => _themeMode;
+
+  /// 当前生效的桌面主窗口关闭行为。
+  DesktopCloseBehavior get closeBehavior => _closeBehavior;
+
+  /// 当前进程内存缩略图缓存体积（MB）。
   double get cacheSizeMb =>
       PaintingBinding.instance.imageCache.currentSizeBytes / 1048576;
+
+  /// 正在运行的扫描综合进度（0.0–1.0）；空闲时为 null。
   double? get scanProgress => _scanProgress;
+
+  /// 当前是否有正在轮询的后台扫描任务。
   bool get isScanning => _scanProgress != null;
+
+  /// 最近一次扫描或轮询错误摘要；正常时为 null。
   String? get scanError => _scanError;
+
+  /// 当前扫描批次累计发现的媒体文件总数。
   int get scanDiscoveredCount => _scanDiscoveredCount;
 
+  /// 最近一次同步的各媒体源扫描任务只读快照。
   List<ScanJob> get scanJobs => List.unmodifiable(_scanJobs);
 
   String get scanStatusLabel {
@@ -132,6 +168,57 @@ class SettingsController extends ChangeNotifier {
     return true;
   }
 
+  /// 从本地存储恢复桌面端窗口偏好；无保存值、读取异常或读取期间用户已手动切换时保持当前值。
+  Future<void> restoreDesktopPreferences() async {
+    final store = _desktopStore;
+    if (store == null) return;
+    final generation = _closeBehaviorGeneration;
+    _restoringCloseBehaviorCount++;
+    try {
+      final saved = await store.read();
+      if (saved == null || generation != _closeBehaviorGeneration) return;
+      _applyCloseBehavior(saved);
+    } on Object {
+      // 读取失败不阻塞启动，继续使用初始桌面关闭偏好。
+    } finally {
+      _restoringCloseBehaviorCount--;
+    }
+  }
+
+  /// 用户主动切换桌面关闭偏好次数；恢复读取完成时据此判断是否已被新选择取代。
+  int _closeBehaviorGeneration = 0;
+  int _restoringCloseBehaviorCount = 0;
+
+  /// 切换桌面主窗口关闭行为并异步写入本地存储；写入失败静默忽略。
+  void setCloseBehavior(DesktopCloseBehavior value) {
+    _closeBehaviorGeneration++;
+    final changed = _applyCloseBehavior(value);
+    if (!changed && _restoringCloseBehaviorCount == 0) return;
+    final store = _desktopStore;
+    if (store != null) {
+      unawaited(_persistCloseBehavior(store, value));
+    }
+  }
+
+  bool _applyCloseBehavior(DesktopCloseBehavior value) {
+    if (_closeBehavior == value) return false;
+    _closeBehavior = value;
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _persistCloseBehavior(
+    DesktopPreferenceStore store,
+    DesktopCloseBehavior value,
+  ) async {
+    try {
+      await store.write(value);
+    } on Object {
+      // 写入失败不阻塞当前会话内的内存状态切换。
+    }
+  }
+
+  /// 清空当前进程内存中的缩略图与活跃图片缓存。
   void clearCache() {
     final cache = PaintingBinding.instance.imageCache;
     cache.clear();
@@ -139,6 +226,7 @@ class SettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 启动全部媒体源扫描，并在至少一个媒体源扫描完成时回调 [onComplete]。
   void startScan({VoidCallback? onComplete}) {
     if (isScanning) return;
     if (_scanRepository == null) {

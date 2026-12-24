@@ -25,6 +25,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  desktop_shell_plugin_ = std::make_unique<DesktopShellPlugin>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +42,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (desktop_shell_plugin_) {
+    desktop_shell_plugin_->Shutdown();
+    desktop_shell_plugin_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +57,20 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // 桌面原生壳层优先处理关闭拦截、系统注销会话、托盘回调与退出兜底定时器，
+  // 避免被第三方窗口插件（如 window_manager preventClose）截断或阻断强退流程。
+  if (desktop_shell_plugin_) {
+    std::optional<LRESULT> shell_result =
+        desktop_shell_plugin_->HandleWindowMessage(hwnd, message, wparam,
+                                                   lparam);
+    if (shell_result) {
+      return *shell_result;
+    }
+    if (message == WM_CLOSE && desktop_shell_plugin_->force_quit()) {
+      return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
